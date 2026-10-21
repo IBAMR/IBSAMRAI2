@@ -757,6 +757,15 @@ private:
    static int qsortBoxCompare(const void *v, const void *w);
 
    /*
+    * Add to the list the images of its boxes under the periodic shifts
+    * (components of zero mark nonperiodic directions) that meet domain_box.
+    */
+   static void addPeriodicImages(
+      hier::BoxList<DIM>& boxes,
+      const hier::IntVector<DIM>& periodic_shift,
+      const hier::Box<DIM>& domain_box);
+
+   /*
     * Static members for managing shared tag data among multiple
     * GriddingAlgorithm objects.
     */
