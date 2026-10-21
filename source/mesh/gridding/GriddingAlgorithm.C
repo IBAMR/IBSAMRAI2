@@ -1140,7 +1140,10 @@ template<int DIM> void GriddingAlgorithm<DIM>::regridFinerLevel(
                getProperNestingBuffer(fine_level_number));
             second_fine_boxes.coarsen(getRatioToCoarserLevel(fine_level_number+1)*
                                         getRatioToCoarserLevel(fine_level_number));
-            setTagsOnLevel(d_true_tag, patch_level, d_tag_indx, second_fine_boxes);
+            hier::BoxList<DIM> second_fine_tag_boxes(second_fine_boxes);
+            addPeriodicImages(second_fine_tag_boxes, *patch_level);
+            setTagsOnLevel(d_true_tag, patch_level, d_tag_indx,
+                           hier::BoxArray<DIM>(second_fine_tag_boxes));
 	 }
 
          if ( d_extend_tags_to_bdry ) {
@@ -1629,6 +1632,7 @@ template<int DIM> void GriddingAlgorithm<DIM>::findProperNestingData(
        */
 
       complement.grow(getProperNestingBuffer(ln));
+      addPeriodicImages(complement, *level);
       t_intersect_boxes_find_proper->start();
       complement.intersectBoxes( level->getPhysicalDomain() );
       t_intersect_boxes_find_proper->stop();
@@ -1888,6 +1892,14 @@ template<int DIM> void GriddingAlgorithm<DIM>::extendTagsToBoundary(
    }
 
    /*
+    * Do not extend tags to a periodic boundary.  A patch within its ghost
+    * width of that boundary still gets periodic shifts, so its ghost cells
+    * across the boundary are filled from the periodic image.
+    */
+   extend_ghosts = withoutPeriodicDirections(
+      extend_ghosts, *hierarchy->getGridGeometry());
+
+   /*
     * If any tags are set that are within "extend_ghosts" cells from the
     * boundary, fill them to the boundary using the following procedure:
     *
@@ -2099,10 +2111,18 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
          extend_ghosts(i) = extend;
       }
 
+      /*
+       * Do not extend boxes to a periodic boundary, which could take them
+       * out of the proper nesting boxes.
+       */
+      const hier::IntVector<DIM> extend_to_boundary(
+         withoutPeriodicDirections(extend_ghosts,
+                                   *hierarchy->getGridGeometry()));
+
       (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
          box_list,
          level_domain,
-         extend_ghosts);
+         extend_to_boundary);
       t_extend_to_domain_boundary->stop();
 
       t_apply_nesting_restriction->stop();
@@ -2148,7 +2168,7 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
       (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
          box_list,
          level_domain,
-         extend_ghosts);
+         extend_to_boundary);
       t_extend_to_domain_boundary->stop();
 
       t_box_massage->stop();
@@ -2853,6 +2873,78 @@ template<int DIM> int GriddingAlgorithm<DIM>::qsortBoxCompare(const void *v, con
       if ( lowv[i] < loww[i] ) return -1;
    }
    return (0);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Add periodic images of the boxes to the list.                         *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::addPeriodicImages(
+   hier::BoxList<DIM>& boxes,
+   const hier::PatchLevel<DIM>& level)
+{
+   const hier::IntVector<DIM> periodic_shift(
+      level.getGridGeometry()->getPeriodicShift(level.getRatio()));
+   const hier::BoxList<DIM> domain(level.getPhysicalDomain());
+   const hier::Box<DIM> domain_box(domain.getBoundingBox());
+
+   hier::IntVector<DIM> lower(0);
+   hier::IntVector<DIM> upper(0);
+   bool periodic = false;
+   for (int i = 0; i < DIM; i++) {
+      if (periodic_shift(i) != 0) {
+         lower(i) = -1;
+         upper(i) = 1;
+         periodic = true;
+      }
+   }
+   if (!periodic) {
+      return;
+   }
+
+   const hier::BoxList<DIM> originals(boxes);
+   const hier::Box<DIM> shift_factors(lower, upper);
+   for (typename hier::Box<DIM>::Iterator s(shift_factors); s; s++) {
+      if (s() == hier::IntVector<DIM>(0)) {
+         continue;
+      }
+      const hier::IntVector<DIM> shift(s() * periodic_shift);
+      for (typename hier::BoxList<DIM>::Iterator b(originals); b; b++) {
+         const hier::Box<DIM> image(hier::Box<DIM>::shift(b(), shift));
+         if (image.intersects(domain_box)) {
+            boxes.appendItem(image);
+         }
+      }
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Zero a width in the periodic directions.                              *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> hier::IntVector<DIM>
+GriddingAlgorithm<DIM>::withoutPeriodicDirections(
+   const hier::IntVector<DIM>& width,
+   const hier::GridGeometry<DIM>& grid_geometry)
+{
+   // Only which directions are periodic matters, so the level 0 shift is
+   // enough.
+   const hier::IntVector<DIM> periodic_shift(grid_geometry.getPeriodicShift());
+   hier::IntVector<DIM> result(width);
+   for (int i = 0; i < DIM; i++) {
+      if (periodic_shift(i) != 0) {
+         result(i) = 0;
+      }
+   }
+   return(result);
 }
 
 
