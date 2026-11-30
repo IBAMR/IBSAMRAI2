@@ -1971,9 +1971,9 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    tbox::Pointer< hier::BoxTree<DIM> > box_tree = src_level->getBoxTree();
 
    /*
-    * Source cells next to the fill boxes can own the data on the
-    * boundary of the fill boxes when data on patch borders are taken from
-    * their owners.
+    * When data on patch borders are taken from their owners, source cells
+    * next to a ghost box that the source level covers own the values on
+    * its rim, as they would if the ghost box were one cell wider.
     */
    const int rim_width = ownedBorderDataAreTransferred() ? 1 : 0;
 
@@ -2080,8 +2080,9 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
       dst_box_plus_ghosts.upper() += hier::IntVector<DIM>(rim_width);
 
       /*
-       * A source cell next to the fill boxes on a lower side owns data
-       * only where the source level does not cover the cells above it.
+       * A source cell below the fill boxes owns a value on their rim only
+       * where the source level does not cover the cell above it, so the
+       * search reaches down only when part of the rim is uncovered.
        */
       if (!uncovered_boxes.isEmpty()) {
          dst_box_plus_ghosts.lower() -= s_constant_one_intvector;
@@ -2792,9 +2793,10 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
           * cells that can supply data to this destination patch: those in
           * its fill boxes and, when a fill box is the whole ghost box of
           * the data, those next to it on any side, which touch the data
-          * on the boundary of the ghost box and can be their owners.  For
-          * data without ghost cells, source cells next to the fill boxes
-          * can supply data, as they always could.
+          * on the boundary of the ghost box and can be their owners, so
+          * a value on the rim is the one it would be if the ghost box were
+          * one cell wider.  For data without ghost cells, source cells next
+          * to the fill boxes can supply data, as they always could.
           */
          const bool data_on_border = dst_pdf->dataLivesOnPatchBorder();
          const bool src_next_to_fill_box = data_on_border &&

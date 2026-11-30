@@ -200,9 +200,9 @@ protected:
     * that touches them, compute the indices of the data whose highest
     * touching cell of the given level boxes is at each offset after the
     * first and is in the given owner box, and store them in the given
-    * array starting at the given position.  The offsets must be sorted so that an earlier offset
-    * corresponds to a cell with a larger index; the first is therefore
-    * zero, and the others have entries of zero or one.
+    * array starting at the given position.  The offsets must be sorted so
+    * that an earlier offset corresponds to a cell with a larger index; the
+    * first is therefore zero, and the others have entries of zero or one.
     */
    static void computeOwnedBorderBoxes(
       tbox::Array< BoxList<DIM> >& owned_border_boxes,
