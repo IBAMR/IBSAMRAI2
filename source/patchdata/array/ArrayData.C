@@ -564,9 +564,9 @@ void ArrayData<DIM,TYPE>::sum(
 *									*
 * Pack data into the message stream.  Both packing routines add one	*
 * level of copy into a temporary buffer to reduce the number of calls	*
-* to the abstract stream packing routines.  These definitions will only	*
-* work for the standard built-in types of bool, char, double, float,	*
-* and int.								*
+* to the abstract stream packing routines.  These work for the types	*
+* that abstract_stream_sizeof() is defined for: bool, char, dcomplex,	*
+* double, float, and int.						*
 *									*
 *************************************************************************
 */
@@ -634,9 +634,9 @@ void ArrayData<DIM,TYPE>::packStream(
 *									*
 * Unpack data from the message stream.  Both unpacking routines add one	*
 * level of copy into a temporary buffer to reduce the number of calls	*
-* to the abstract stream packing routines.  These definitions will only	*
-* work for the standard built-in types of bool, char, double, float,	*
-* and int.								*
+* to the abstract stream packing routines.  These work for the types	*
+* that abstract_stream_sizeof() is defined for: bool, char, dcomplex,	*
+* double, float, and int.						*
 *									*
 *************************************************************************
 */
