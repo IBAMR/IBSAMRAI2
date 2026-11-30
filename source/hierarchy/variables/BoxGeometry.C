@@ -13,6 +13,8 @@
 #include "BoxGeometry.h"
 #include "tbox/Utilities.h"
 
+#include <vector>
+
 #ifdef DEBUG_NO_INLINE
 #include "BoxGeometry.I"
 #endif
@@ -93,18 +95,27 @@ template<int DIM> void BoxGeometry<DIM>::computeOwnedBorderBoxes(
     * index, and what is left for the other offsets is on the upper border
     * of the level boxes.
     */
+   const bool clip_to_owner_box =
+      !owner_box.contains(level_boxes.getBoundingBox());
+   std::vector< BoxList<DIM> > shifted_level_boxes(num_offsets);
+   std::vector<bool> shifted(num_offsets, false);
    for (int k = 1; k < num_offsets; k++) {
       BoxList<DIM>& boxes = owned_border_boxes[first + k - 1];
       boxes = level_boxes;
-      boxes.intersectBoxes(owner_box);
+      if (clip_to_owner_box) {
+         boxes.intersectBoxes(owner_box);
+      }
       boxes.shift(offsets[k]);
       for (int j = 0; j < k && !boxes.isEmpty(); j++) {
          if (j == 0) {
             boxes.removeIntersections(level_boxes);
          } else {
-            BoxList<DIM> taken(level_boxes);
-            taken.shift(offsets[j]);
-            boxes.removeIntersections(taken);
+            if (!shifted[j]) {
+               shifted_level_boxes[j] = level_boxes;
+               shifted_level_boxes[j].shift(offsets[j]);
+               shifted[j] = true;
+            }
+            boxes.removeIntersections(shifted_level_boxes[j]);
          }
       }
    }
