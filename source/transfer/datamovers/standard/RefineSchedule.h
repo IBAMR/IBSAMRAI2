@@ -375,6 +375,17 @@ private:
     */
    void refineScratchData() const;
 
+   /*
+    * Find the data on destination patch borders that refineScratchData()
+    * keeps when filling in place.
+    */
+   void findFineBorderData();
+
+   /*
+    * Return the patch data of entry i of d_fine_border_data.
+    */
+   hier::PatchData<DIM>* getFineBorderData(size_t i) const;
+
    /*!
     * @brief Main schedule generation routine which passes control
     * to one of the algorithmic variations based on value of
@@ -725,7 +736,8 @@ private:
 
    /*!
     * Data on the border of a destination patch that refining into the fine
-    * fill boxes also sets, for one refine item.
+    * fill boxes also sets, for one refine item, from the item's own scratch
+    * data factory.
     */
    struct FineBorderData {
       int d_dst_patch;
@@ -739,6 +751,11 @@ private:
     * the same.
     */
    std::vector<FineBorderData> d_fine_border_data;
+
+   /*!
+    * Whether the source level of this schedule is its destination level.
+    */
+   bool d_fills_in_place;
 
    /*!
     * Arrays for overlaps and source mask boxes used in
