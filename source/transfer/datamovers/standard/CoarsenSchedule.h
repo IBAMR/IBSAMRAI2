@@ -309,6 +309,16 @@ private:
              tbox::Array< hier::BoxList<DIM> > > d_shifted_border_data;
 
    /*!
+    * The physical domain of the destination level, grown by one cell in
+    * periodic directions, and for each source patch the cells next to it
+    * that the source level does not cover and that lie in that region.
+    * Both are found when they are first needed.
+    */
+   hier::BoxList<DIM> d_grown_domain;
+   bool d_found_grown_domain;
+   std::unordered_map< int, hier::BoxList<DIM> > d_uncovered_near_src_in_domain;
+
+   /*!
     * For each coarsen equivalence class, the box geometries of the source
     * patches and of the destination patch for which transactions were
     * last constructed.

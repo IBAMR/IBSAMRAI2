@@ -133,6 +133,7 @@ template<int DIM>  CoarsenSchedule<DIM>::CoarsenSchedule(
    d_coarsen_items = (const typename xfer::CoarsenClasses<DIM>::Data**)NULL;
 
    d_dst_geometry_patch_id = -1;
+   d_found_grown_domain = false;
 
    /*
     * Compute ratio between fine and coarse levels and then check for
@@ -393,6 +394,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
     * schedule based on chosen generation method.
     */
 
+   d_found_grown_domain = false;
+
    generateTemporaryLevel();
 
    if (d_fill_coarse_data) {
@@ -435,6 +438,10 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
    std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >().
       swap(d_owned_border_data);
    d_shifted_border_data.clear();
+   d_grown_domain.clearItems();
+   d_found_grown_domain = false;
+   std::unordered_map< int, hier::BoxList<DIM> >().
+      swap(d_uncovered_near_src_in_domain);
 
 }
 
@@ -858,18 +865,25 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                fine_bdry_reps_var = fine_bdry_reps_var && l().d_fine_bdry_reps_var;
             }
             if (!fine_bdry_reps_var) {
-               hier::BoxList<DIM> domain(dst_level->getPhysicalDomain());
-               const hier::IntVector<DIM> periodic_shift =
-                  dst_level->getGridGeometry()->getPeriodicShift(dst_level->getRatio());
-               hier::IntVector<DIM> periodic_growth(0);
-               for (int d = 0; d < DIM; d++) {
-                  if (periodic_shift(d) != 0) periodic_growth(d) = 1;
+               if (!d_found_grown_domain) {
+                  d_grown_domain = hier::BoxList<DIM>(dst_level->getPhysicalDomain());
+                  const hier::IntVector<DIM> periodic_shift =
+                     dst_level->getGridGeometry()->getPeriodicShift(dst_level->getRatio());
+                  hier::IntVector<DIM> periodic_growth(0);
+                  for (int d = 0; d < DIM; d++) {
+                     if (periodic_shift(d) != 0) periodic_growth(d) = 1;
+                  }
+                  d_grown_domain.grow(periodic_growth);
+                  d_found_grown_domain = true;
                }
-               domain.grow(periodic_growth);
-
-               hier::BoxList<DIM> uncovered_boxes(
-                  d_uncovered_near_src[src_patch_id]);
-               uncovered_boxes.intersectBoxes(domain);
+               typename std::unordered_map< int, hier::BoxList<DIM> >::iterator
+                  in_domain = d_uncovered_near_src_in_domain.find(src_patch_id);
+               if (in_domain == d_uncovered_near_src_in_domain.end()) {
+                  in_domain = d_uncovered_near_src_in_domain.insert(std::make_pair(
+                     src_patch_id, d_uncovered_near_src[src_patch_id])).first;
+                  in_domain->second.intersectBoxes(d_grown_domain);
+               }
+               hier::BoxList<DIM> uncovered_boxes(in_domain->second);
                if (!uncovered_boxes.isEmpty()) {
                   uncovered_boxes.shift(shift);
                   overlap_off_interface =
