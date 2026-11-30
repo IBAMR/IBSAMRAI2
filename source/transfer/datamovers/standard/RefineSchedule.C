@@ -1713,7 +1713,8 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
     */
    d_owned_dst_patch_id = -1;
    std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > >().swap(d_dst_geometry);
-   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > >().swap(d_src_geometry);
+   std::unordered_map< int, tbox::Pointer< hier::BoxGeometry<DIM> > >().
+      swap(d_src_geometry);
 
 }
 
@@ -2639,12 +2640,6 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
     * destination patch until transactions are constructed for another
     * one.
     */
-   const int num_src_patches = src_level->getNumberOfPatches();
-   if (static_cast<int>(d_src_geometry.size()) !=
-       num_src_patches * num_equiv_classes) {
-      d_src_geometry.assign(num_src_patches * num_equiv_classes,
-                            tbox::Pointer< hier::BoxGeometry<DIM> >(NULL));
-   }
    if (d_owned_dst_patch_id != dst_patch_id) {
       d_owned_dst_patch_id = dst_patch_id;
       d_owned_border_data.resize(num_equiv_classes);

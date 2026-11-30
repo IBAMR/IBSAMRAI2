@@ -17,6 +17,7 @@
 #include <iostream>
 #endif
 
+#include <unordered_map>
 #include <vector>
 
 #include "tbox/Array.h"
@@ -845,7 +846,8 @@ private:
    std::vector< tbox::Array< hier::BoxList<DIM> > > d_owned_border_data;
    std::vector<bool> d_found_owned_border_data;
    std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > > d_dst_geometry;
-   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > > d_src_geometry;
+   std::unordered_map< int, tbox::Pointer< hier::BoxGeometry<DIM> > >
+      d_src_geometry;
 
    /*!
     * Arrays for overlaps and source mask boxes used in

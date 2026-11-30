@@ -17,6 +17,7 @@
 #endif
 
 #include <map>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -301,10 +302,9 @@ private:
     * The border data owned where a periodic image of a source patch is are
     * kept for each image, numbered in the order of the shifts of the patch.
     */
-   std::vector< hier::BoxList<DIM> > d_uncovered_near_src;
-   std::vector<bool> d_found_uncovered_near_src;
-   std::vector< tbox::Array< hier::BoxList<DIM> > > d_owned_border_data;
-   std::vector<bool> d_found_owned_border_data;
+   std::unordered_map< int, hier::BoxList<DIM> > d_uncovered_near_src;
+   std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >
+      d_owned_border_data;
    std::map< std::pair<int,int>,
              tbox::Array< hier::BoxList<DIM> > > d_shifted_border_data;
 
@@ -313,7 +313,8 @@ private:
     * patches and of the destination patch for which transactions were
     * last constructed.
     */
-   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > > d_src_geometry;
+   std::unordered_map< int, tbox::Pointer< hier::BoxGeometry<DIM> > >
+      d_src_geometry;
    std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > > d_dst_geometry;
    int d_dst_geometry_patch_id;
 

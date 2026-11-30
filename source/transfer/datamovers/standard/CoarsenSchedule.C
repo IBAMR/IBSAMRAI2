@@ -427,13 +427,13 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
     * The box geometries and the data found for the source patches are
     * used only to construct the transactions, so release them.
     */
-   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > >().swap(d_src_geometry);
+   std::unordered_map< int, tbox::Pointer< hier::BoxGeometry<DIM> > >().
+      swap(d_src_geometry);
    std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > >().swap(d_dst_geometry);
    d_dst_geometry_patch_id = -1;
-   std::vector< hier::BoxList<DIM> >().swap(d_uncovered_near_src);
-   std::vector<bool>().swap(d_found_uncovered_near_src);
-   std::vector< tbox::Array< hier::BoxList<DIM> > >().swap(d_owned_border_data);
-   std::vector<bool>().swap(d_found_owned_border_data);
+   std::unordered_map< int, hier::BoxList<DIM> >().swap(d_uncovered_near_src);
+   std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >().
+      swap(d_owned_border_data);
    d_shifted_border_data.clear();
 
 }
@@ -671,12 +671,6 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
     * geometries of the source patches, and those of the destination
     * patch until transactions are constructed for another one.
     */
-   const int num_src_patches = src_level->getNumberOfPatches();
-   if (static_cast<int>(d_src_geometry.size()) !=
-       num_src_patches * num_equiv_classes) {
-      d_src_geometry.assign(num_src_patches * num_equiv_classes,
-                            tbox::Pointer< hier::BoxGeometry<DIM> >(NULL));
-   }
    if (d_dst_geometry_patch_id != dst_patch_id) {
       d_dst_geometry.assign(num_equiv_classes,
                             tbox::Pointer< hier::BoxGeometry<DIM> >(NULL));
@@ -786,36 +780,30 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
          if (restrict_to_owned_data) {
             const hier::Box<DIM> src_region =
                hier::Box<DIM>::grow(src_box, s_constant_one_intvector);
-            if (static_cast<int>(d_uncovered_near_src.size()) != num_src_patches) {
-               d_uncovered_near_src.assign(num_src_patches, hier::BoxList<DIM>());
-               d_found_uncovered_near_src.assign(num_src_patches, false);
-               d_owned_border_data.assign(
-                  num_src_patches * num_equiv_classes,
-                  tbox::Array< hier::BoxList<DIM> >());
-               d_found_owned_border_data.assign(
-                  num_src_patches * num_equiv_classes, false);
-               d_shifted_border_data.clear();
+            if (d_uncovered_near_src.find(src_patch_id) ==
+                d_uncovered_near_src.end()) {
+               hier::BoxList<DIM>& uncovered = d_uncovered_near_src[src_patch_id];
+               uncovered.appendItem(src_region);
+               src_level->getBoxTree()->removeIntersections(uncovered);
             }
-            if (!d_found_uncovered_near_src[src_patch_id]) {
-               d_uncovered_near_src[src_patch_id].appendItem(src_region);
-               src_level->getBoxTree()->removeIntersections(
-                  d_uncovered_near_src[src_patch_id]);
-               d_found_uncovered_near_src[src_patch_id] = true;
-            }
+            const hier::BoxList<DIM>& uncovered_near_src =
+               d_uncovered_near_src[src_patch_id];
             if (shift == s_constant_zero_intvector) {
-               if (!d_found_owned_border_data[cache_id]) {
+               typename std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >::
+                  iterator owned = d_owned_border_data.find(cache_id);
+               if (owned == d_owned_border_data.end()) {
                   hier::BoxList<DIM> src_boxes_nearby(src_region);
-                  if (!d_uncovered_near_src[src_patch_id].isEmpty()) {
-                     src_boxes_nearby.removeIntersections(
-                        d_uncovered_near_src[src_patch_id]);
+                  if (!uncovered_near_src.isEmpty()) {
+                     src_boxes_nearby.removeIntersections(uncovered_near_src);
                   }
+                  owned = d_owned_border_data.insert(std::make_pair(
+                     cache_id, tbox::Array< hier::BoxList<DIM> >())).first;
                   dst_geometry->computeOwnedBorderData(
-                     d_owned_border_data[cache_id], src_boxes_nearby, src_box);
-                  d_found_owned_border_data[cache_id] = true;
+                     owned->second, src_boxes_nearby, src_box);
                }
                overlap = dst_geometry->calculateOwnedOverlap(
                   *src_geometry, src_mask, true, shift,
-                  shifted, d_owned_border_data[cache_id]);
+                  shifted, owned->second);
             } else {
                /*
                 * The owned border data are meaningful only to the geometry
@@ -823,15 +811,16 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                 * them where the shifted patch is, once for each shift.
                 */
                const std::pair<int,int> shifted_id(cache_id, shift_number);
-               const bool found_shifted_border_data =
-                  d_shifted_border_data.count(shifted_id) > 0;
+               const std::pair< typename std::map< std::pair<int,int>,
+                  tbox::Array< hier::BoxList<DIM> > >::iterator, bool > found =
+                  d_shifted_border_data.insert(std::make_pair(
+                     shifted_id, tbox::Array< hier::BoxList<DIM> >()));
                tbox::Array< hier::BoxList<DIM> >& shifted_border_data =
-                  d_shifted_border_data[shifted_id];
-               if (!found_shifted_border_data) {
+                  found.first->second;
+               if (found.second) {
                   hier::BoxList<DIM> src_boxes_nearby(src_region);
-                  if (!d_uncovered_near_src[src_patch_id].isEmpty()) {
-                     src_boxes_nearby.removeIntersections(
-                        d_uncovered_near_src[src_patch_id]);
+                  if (!uncovered_near_src.isEmpty()) {
+                     src_boxes_nearby.removeIntersections(uncovered_near_src);
                   }
                   src_boxes_nearby.shift(shift);
                   dst_geometry->computeOwnedBorderData(
