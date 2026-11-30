@@ -843,6 +843,13 @@ private:
     * for each equivalence class while the transactions are constructed.
     */
    int d_owned_dst_patch_id;
+
+   /*!
+    * For each refine equivalence class, the first class whose destination
+    * data have the same box geometries and ghost cell width; classes with
+    * the same such class share their owned border data.
+    */
+   std::vector<int> d_owner_class;
    std::vector< tbox::Array< hier::BoxList<DIM> > > d_owned_border_data;
    std::vector<bool> d_found_owned_border_data;
    std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > > d_dst_geometry;

@@ -395,6 +395,29 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
     */
 
    d_found_grown_domain = false;
+   {
+      tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+         d_crse_level->getPatchDescriptor();
+      const int num_equiv_classes =
+         d_coarsen_classes->getNumberOfEquivalenceClasses();
+      d_owner_class.resize(num_equiv_classes);
+      for (int nc = 0; nc < num_equiv_classes; nc++) {
+         d_owner_class[nc] = nc;
+         tbox::Pointer< hier::PatchDataFactory<DIM> > pdf =
+            descriptor->getPatchDataFactory(
+               d_coarsen_classes->getClassRepresentative(nc).d_dst);
+         for (int mc = 0; mc < nc; mc++) {
+            if (d_owner_class[mc] != mc) continue;
+            tbox::Pointer< hier::PatchDataFactory<DIM> > other =
+               descriptor->getPatchDataFactory(
+                  d_coarsen_classes->getClassRepresentative(mc).d_dst);
+            if (pdf->hasSameBoxGeometries(*other)) {
+               d_owner_class[nc] = mc;
+               break;
+            }
+         }
+      }
+   }
 
    generateTemporaryLevel();
 
@@ -795,16 +818,18 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
             }
             const hier::BoxList<DIM>& uncovered_near_src =
                d_uncovered_near_src[src_patch_id];
+            const int owner_id =
+               src_patch_id * num_equiv_classes + d_owner_class[nc];
             if (shift == s_constant_zero_intvector) {
                typename std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >::
-                  iterator owned = d_owned_border_data.find(cache_id);
+                  iterator owned = d_owned_border_data.find(owner_id);
                if (owned == d_owned_border_data.end()) {
                   hier::BoxList<DIM> src_boxes_nearby(src_region);
                   if (!uncovered_near_src.isEmpty()) {
                      src_boxes_nearby.removeIntersections(uncovered_near_src);
                   }
                   owned = d_owned_border_data.insert(std::make_pair(
-                     cache_id, tbox::Array< hier::BoxList<DIM> >())).first;
+                     owner_id, tbox::Array< hier::BoxList<DIM> >())).first;
                   dst_geometry->computeOwnedBorderData(
                      owned->second, src_boxes_nearby, src_box);
                }
@@ -817,7 +842,7 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                 * that computed them and cannot be shifted here, so compute
                 * them where the shifted patch is, once for each shift.
                 */
-               const std::pair<int,int> shifted_id(cache_id, shift_number);
+               const std::pair<int,int> shifted_id(owner_id, shift_number);
                const std::pair< typename std::map< std::pair<int,int>,
                   tbox::Array< hier::BoxList<DIM> > >::iterator, bool > found =
                   d_shifted_border_data.insert(std::make_pair(

@@ -305,6 +305,13 @@ private:
    std::unordered_map< int, hier::BoxList<DIM> > d_uncovered_near_src;
    std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >
       d_owned_border_data;
+
+   /*!
+    * For each coarsen equivalence class, the first class whose destination
+    * data have the same box geometries; classes with the same such class
+    * share their owned border data, which do not depend on ghost widths.
+    */
+   std::vector<int> d_owner_class;
    std::map< std::pair<int,int>,
              tbox::Array< hier::BoxList<DIM> > > d_shifted_border_data;
 

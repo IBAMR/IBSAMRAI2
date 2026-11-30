@@ -1667,6 +1667,30 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
    }
    d_owned_dst_patch_id = -1;
    d_src_geometry.clear();
+   {
+      tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+         dst_level->getPatchDescriptor();
+      const int num_equiv_classes =
+         d_refine_classes->getNumberOfEquivalenceClasses();
+      d_owner_class.resize(num_equiv_classes);
+      for (int nc = 0; nc < num_equiv_classes; nc++) {
+         d_owner_class[nc] = nc;
+         tbox::Pointer< hier::PatchDataFactory<DIM> > pdf =
+            descriptor->getPatchDataFactory(
+               d_refine_classes->getClassRepresentative(nc).d_scratch);
+         for (int mc = 0; mc < nc; mc++) {
+            if (d_owner_class[mc] != mc) continue;
+            tbox::Pointer< hier::PatchDataFactory<DIM> > other =
+               descriptor->getPatchDataFactory(
+                  d_refine_classes->getClassRepresentative(mc).d_scratch);
+            if (pdf->getGhostCellWidth() == other->getGhostCellWidth() &&
+                pdf->hasSameBoxGeometries(*other)) {
+               d_owner_class[nc] = mc;
+               break;
+            }
+         }
+      }
+   }
 
    if (s_schedule_generation_method == "ORIG_NSQUARED") {
 
@@ -2735,8 +2759,9 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
             rep_item.d_var_fill_pattern->restrictOverlapsToOwnedData();
          const bool restrict_to_owned_data =
             data_on_border && restricts_to_owned_or_default;
+         const int owner_class = d_owner_class[nc];
          if (restrict_to_owned_data) {
-            if (!d_found_owned_border_data[nc]) {
+            if (!d_found_owned_border_data[owner_class]) {
                hier::BoxList<DIM> supplied_region;
                const hier::Box<DIM> ghost_box(
                   hier::Box<DIM>::grow(dst_box, dst_gcw));
@@ -2768,9 +2793,9 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                   }
                }
                dst_geometry->computeOwnedBorderData(
-                  d_owned_border_data[nc], supplying_src_boxes,
+                  d_owned_border_data[owner_class], supplying_src_boxes,
                   supplying_src_boxes.getBoundingBox());
-               d_found_owned_border_data[nc] = true;
+               d_found_owned_border_data[owner_class] = true;
             }
          }
 
@@ -2833,7 +2858,7 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
             if (restrict_to_owned_data) {
                overlap = dst_geometry->calculateOwnedOverlap(
                   *src_geometry, src_mask, true, shift,
-                  src_region * shifted, d_owned_border_data[nc]);
+                  src_region * shifted, d_owned_border_data[owner_class]);
             } else {
                overlap = rep_item.d_var_fill_pattern->calculateOverlapOnLevel(
                   *dst_geometry,
