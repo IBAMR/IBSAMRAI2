@@ -538,6 +538,16 @@ private:
       const tbox::List< hier::IntVector<DIM> >* unlisted_shifts,
       bool use_time_interpolation);
 
+   /*
+    * Return whether a periodic image of a local source patch that is not
+    * among its shifts lies next to the given fill box without
+    * intersecting it, so that constructUnlistedShiftTransactions() may
+    * construct a transaction from it.  Only local patches are searched.
+    */
+   bool hasLocalUnlistedImage(
+      const hier::Box<DIM>& fill_box,
+      const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const;
+
    /*!
     * @brief Function that constructs schedule transactions that move
     * data to destination patch from the periodic images of source patches

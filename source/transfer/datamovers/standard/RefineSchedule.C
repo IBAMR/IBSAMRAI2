@@ -2011,7 +2011,8 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
     * A remote destination with no local source may still get data from
     * an unlisted periodic image of a local source (see
     * constructUnlistedShiftTransactions()), but only if the fill boxes
-    * grown by the rim width leave the domain.
+    * grown by the rim width leave the domain and such an image lies next
+    * to them.
     */
    const bool may_have_unlisted_images =
       rim_width > 0 && d_num_periodic_directions > 0;
@@ -2038,10 +2039,12 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
          }
          if (next_pair == remote_pairs.size() ||
              remote_pairs[next_pair].first != dp) {
+            const hier::Box<DIM> fill_box(
+               fill_boxes[dp].getBoxList().getBoundingBox());
             if (!may_have_unlisted_images ||
                 domain_box.contains(hier::Box<DIM>::grow(
-                   fill_boxes[dp].getBoxList().getBoundingBox(),
-                   s_constant_one_intvector))) {
+                   fill_box, s_constant_one_intvector)) ||
+                !hasLocalUnlistedImage(fill_box, src_level)) {
                continue;
             }
          }
@@ -2475,6 +2478,47 @@ template<int DIM> void RefineSchedule<DIM>::makeUnfilledBoxesNSquared(
 
    }
 
+}
+
+template<int DIM> bool RefineSchedule<DIM>::hasLocalUnlistedImage(
+   const hier::Box<DIM>& fill_box,
+   const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const
+{
+   const hier::BoxArray<DIM>& src_boxes = src_level->getBoxes();
+   const hier::Box<DIM> domain_box(
+      src_level->getPhysicalDomain().getBoundingBox());
+   const hier::Box<DIM> search_box(
+      hier::Box<DIM>::grow(fill_box, s_constant_one_intvector));
+   int num_shifts = 1;
+   for (int i = 0; i < DIM; i++) {
+      num_shifts *= (d_periodic_shift(i) != 0 ? 3 : 1);
+   }
+   for (int k = 0; k < num_shifts; k++) {
+      hier::IntVector<DIM> shift(0);
+      int digits = k;
+      for (int i = 0; i < DIM; i++) {
+         if (d_periodic_shift(i) != 0) {
+            shift(i) = (digits % 3 - 1) * d_periodic_shift(i);
+            digits /= 3;
+         }
+      }
+      const hier::Box<DIM> shifted_search_box(
+         hier::Box<DIM>::shift(search_box, -shift));
+      if (shift == s_constant_zero_intvector ||
+          !shifted_search_box.intersects(domain_box)) {
+         continue;
+      }
+      tbox::Array<int> src_indices;
+      src_level->getBoxTree()->findLocalOverlapIndices(
+         src_indices, shifted_search_box);
+      for (int j = 0; j < src_indices.getSize(); j++) {
+         if (!hier::Box<DIM>::shift(src_boxes[src_indices[j]], shift).
+                intersects(fill_box)) {
+            return(true);
+         }
+      }
+   }
+   return(false);
 }
 
 /*
