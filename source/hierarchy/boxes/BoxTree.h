@@ -13,6 +13,8 @@
 #include "SAMRAI_config.h"
 
 #include <stdlib.h>
+#include <utility>
+#include <vector>
 
 #include "Box.h"
 #include "BoxArray.h"
@@ -36,6 +38,22 @@ namespace SAMRAI {
  * BoxArray contains \b n boxes, then the setup phase (which is
  * invoked by the constructor) has an expected runtime complexity 
  * of O(n log(n)).
+ *
+ * The constructor builds the tree only to fix the order in which queries
+ * list boxes.  The queries use a bin index of the boxes and their periodic
+ * images, so their cost usually grows with the number of boxes near the
+ * query box rather than with n.  The queries return the same results, in
+ * the same order, as a search of the tree.
+ *
+ * The index sorts the boxes by size into classes whose bins grow by
+ * factors of two from the smallest box extent in each direction, so each
+ * box meets at most 2^DIM bins of its class.  A class stores every bin of
+ * its bounding box if there are at most twice as many bins as entries,
+ * and otherwise only its B occupied bins, in a sorted list.  In each class
+ * a query visits the bins its range covers, at most (query extent / bin
+ * size + 1)^DIM, and in a sparse class never more than its occupied bins,
+ * at a cost of log B per bin for a sorted list, and tests the boxes of
+ * those bins.  Up to 32 boxes and images are scanned instead.
  * 
  * Following construction, two types of operations are supported by the 
  * member functions findOverlapIndices() and findLocalOverlapIndices().  
@@ -95,17 +113,11 @@ public:
     *               of length zero; otherwise the array must contain
     *               an entry for each box in \b boxes. 
     * @param box_mapping maps each box in \b boxes to a processor.
-    * @param min_length controls the partitioning of \b boxes amongst 
-    *                   child nodes in the tree.  
-    *                   Setting to a larger value tends to
-    *                   decrease the total number of nodes in the tree,
-    *                   and hence reduces memory requirements; however, a 
-    *                   larger value may also increase the cost of the
-    *                   findOverlapBoxes and removeIntersections operations.
-    *                   (and hence reduces memory requirements), but increase
-    *                   the cost of findOverlapBoxes.  Unless you are
-    *                   heavily invested in performance tweaking, please use
-    *                   the default value.  Really, I mean it.
+    * @param min_length controls the partitioning of \b boxes amongst
+    *                   child nodes in the tree, and so the order in which
+    *                   findOverlapBoxes() lists boxes.  It does not affect
+    *                   the cost of the queries.  Please use the default
+    *                   value.
     */
    BoxTree(const BoxArray<DIM>& boxes,
                  const tbox::Array< tbox::List< IntVector<DIM> > >& box_shifts,
@@ -207,11 +219,111 @@ private:
                                   const Box<DIM>& box,
                                   bool find_local_overlaps) const;
 
-   tbox::Pointer< BoxTreeNode<DIM> > d_tree;
+   /*!
+    * @brief The bins of one size class.  Bin i holds the entries
+    * bin_entries[bin_start[i]..bin_start[i+1]).  A dense class has every
+    * bin of its bounding box; a sparse one has only its occupied bins, in
+    * bins, sorted by lessBin().
+    */
+   struct SizeClass
+   {
+      IntVector<DIM> bin_size;
+      Box<DIM> bounding_box;
+      IntVector<DIM> number_bins;
+      bool dense;
+      std::vector< IntVector<DIM> > bins;
+      std::vector<int> bin_start;
+      std::vector<int> bin_entries;
+   };
+
+   /*!
+    * @brief Build a tree of box_triples to fix their order, and index them
+    * in that order.
+    */
+   void buildIndex(
+      const tbox::Array<typename BoxTreeNode<DIM>::Triple>& box_triples,
+      int min_length);
+
+   /*!
+    * @brief Set entries to the entries that intersect region, in
+    * increasing order.
+    */
+   void findEntries(const Box<DIM>& region, std::vector<int>& entries) const;
+
+   /*!
+    * @brief Append to candidates the entries of size_class's bins that
+    * intersect region, and return the number of bins that contributed.
+    */
+   int findCandidates(const SizeClass& size_class, const Box<DIM>& region,
+                      std::vector<int>& candidates) const;
+
+   /*!
+    * @brief Return the position of bin in size_class, or -1 if a sparse
+    * class does not hold it.
+    */
+   static int findBin(const SizeClass& size_class, const IntVector<DIM>& bin);
+
+   /*!
+    * @brief Set lower and upper to the bins of size_class that region
+    * intersects, and return false if region misses its bounding box.
+    */
+   static bool getBinRange(const SizeClass& size_class,
+                           const Box<DIM>& region,
+                           IntVector<DIM>& lower, IntVector<DIM>& upper);
+
+   /*!
+    * @brief Return the number of bin in a dense size class.
+    */
+   static int denseBinNumber(const SizeClass& size_class,
+                             const IntVector<DIM>& bin);
+
+   /*!
+    * @brief Order bins by their last index first, as dense bin numbers are.
+    */
+   static bool lessBin(const IntVector<DIM>& a, const IntVector<DIM>& b);
+
+   /*!
+    * @brief Order (bin, entry) pairs by bin, then by entry.
+    */
+   static bool lessEntry(const std::pair< IntVector<DIM>, int >& a,
+                         const std::pair< IntVector<DIM>, int >& b);
+
+   /*!
+    * @brief Advance bin through lower to upper, first index fastest, and
+    * return false after the last bin.
+    */
+   static bool nextBin(IntVector<DIM>& bin, const IntVector<DIM>& lower,
+                       const IntVector<DIM>& upper);
+
+   /*!
+    * @brief Up to this many entries are scanned instead of binned.
+    */
+   static const int s_max_scanned_entries = 32;
+
+   /*!
+    * @brief The entries: the boxes and periodic images of the tree, in
+    * the order in which the tree lists them, and for each its index in
+    * d_boxes and its owner.
+    */
+   std::vector< Box<DIM> > d_entry_boxes;
+   std::vector<int> d_entry_indices;
+   std::vector<int> d_entry_owners;
+
+   /*!
+    * @brief The bin index of the entries, used when there are more than
+    * s_max_scanned_entries.
+    */
+   bool d_use_bins;
+   std::vector<SizeClass> d_size_classes;
 
    BoxArray<DIM> d_boxes;
 
    bool d_have_mapping;
+
+   /*!
+    * This processor's rank.
+    */
+   int d_rank;
 };
 
 
