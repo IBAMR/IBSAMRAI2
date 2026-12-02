@@ -188,11 +188,33 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
    }
 
    /*
+    * In a one-box domain, a patch box inside the domain touches the
+    * boundary only through faces, on the sides where its bounds equal the
+    * domain's, so its flags follow from comparing the two boxes.  Other
+    * boxes, such as boxes of a temporary level that cross a periodic
+    * boundary, take the general path below.
+    */
+   const bool one_box_domain = (domain.getNumberOfBoxes() == 1);
+
+   /*
     * Every processor computes the flags of every patch of the level, from
     * the patch boxes that it holds, so that no communication is needed.
     */
    for (int ip = 0; ip < level.getNumberOfPatches(); ip++) {
       const Box<DIM>& box = level.getBoxForPatch(ip);
+
+      if (one_box_domain && domain[0].contains(box)) {
+         for (int nd = 0; nd < DIM; nd++) {
+            const bool periodic = (periodic_shift(nd) != 0);
+            const bool lower = (box.lower(nd) == domain[0].lower(nd));
+            const bool upper = (box.upper(nd) == domain[0].upper(nd));
+            touches_regular_bdry[ip][nd][0] = lower && !periodic;
+            touches_periodic_bdry[ip][nd][0] = lower && periodic;
+            touches_regular_bdry[ip][nd][1] = upper && !periodic;
+            touches_periodic_bdry[ip][nd][1] = upper && periodic;
+         }
+         continue;
+      }
 
       /*
        * Create a list of boxes inside a layer of one cell outside the patch.
