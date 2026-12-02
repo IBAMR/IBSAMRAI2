@@ -280,7 +280,7 @@ template<int DIM> struct BalanceUtilities
 private:
    /*
     * binPack() scans all processors for each box up to this many
-    * processors, and uses binPackWithOrderedSet() beyond.
+    * processors, and uses privateBinPackWithOrderedSet() beyond.
     */
    static const int s_max_scanned_processors = 16;
 
@@ -290,7 +290,7 @@ private:
     * case.  work holds the starting workload of each processor and is
     * updated.
     */
-   static void binPackWithOrderedSet(
+   static void privateBinPackWithOrderedSet(
       hier::ProcessorMapping& mapping,
       const tbox::Array<double>& weights,
       tbox::Array<double>& work,

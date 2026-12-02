@@ -19,6 +19,7 @@
 #include "tbox/Utilities.h"
 #include "tbox/MathUtilities.h"
 
+#include <limits>
 #include <set>
 #include <utility>
 
@@ -904,11 +905,17 @@ template<int DIM> double BalanceUtilities<DIM>::computeNonUniformWorkload(
 }
 
 /*
- * The scan's choice through an ordered set of (work, processor number).
- * d = avg_work - (work + weight) does not increase with the work, so in
- * that order the processors where the box fits (d >= 0) come first.
- */
-template<int DIM> void BalanceUtilities<DIM>::binPackWithOrderedSet(
+*************************************************************************
+*                                                                       *
+* Assign each box to a processor as binPack()'s scan does, but find the *
+* processor through an ordered set of (work, processor number) in       *
+* O(log nproc) per box in the usual case.  d = avg_work - (work +       *
+* weight) does not increase with the work, so in that order the         *
+* processors where the box fits (d >= 0) come first.                    *
+*                                                                       *
+*************************************************************************
+*/
+template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
    hier::ProcessorMapping& mapping,
    const tbox::Array<double>& weights,
    tbox::Array<double>& work,
@@ -1006,9 +1013,13 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
 
    double avg_work = 0.0;
    for (int w = 0; w < nboxes; w++) {
-#ifdef DEBUG_CHECK_ASSERTIONS
-      TBOX_ASSERT(weights[w] >= 0.0);
-#endif
+      // Also false for NaN.
+      if (!(weights[w] >= 0.0 &&
+            weights[w] <= std::numeric_limits<double>::max())) {
+         TBOX_ERROR("BalanceUtilities::binPack():  weight " << w << " is "
+                    << weights[w] << ".\n"
+                    << "Weights must be finite and nonnegative." << std::endl);
+      }
       avg_work += weights[w];
    }
    avg_work /= nproc;
@@ -1045,7 +1056,7 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
          mapping.setProcessorAssignment(b, proc);
       }
    } else {
-      binPackWithOrderedSet(mapping, weights, work, avg_work);
+      privateBinPackWithOrderedSet(mapping, weights, work, avg_work);
    }
 
    /*
