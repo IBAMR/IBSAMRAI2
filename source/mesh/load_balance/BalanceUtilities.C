@@ -924,8 +924,7 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
    const int nboxes = weights.getSize();
    const int nproc = work.getSize();
 
-   typedef std::set< std::pair<double,int> > ProcSet;
-   ProcSet procs;
+   std::set< std::pair<double,int> > procs;
    for (int p = 0; p < nproc; p++) {
       procs.insert(std::make_pair(work[p], p));
    }
@@ -934,13 +933,13 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
       const double weight = weights[b];
 
       // First processor, in order, where the box does not fit.
-      typename ProcSet::iterator it =
+      auto it =
          procs.upper_bound(std::make_pair(avg_work - weight, nproc));
       while (it != procs.end() && avg_work-(it->first+weight) >= 0.0) {
          ++it;
       }
       while (it != procs.begin()) {
-         typename ProcSet::iterator prev = it;
+         auto prev = it;
          --prev;
          if (avg_work-(prev->first+weight) >= 0.0) break;
          it = prev;
@@ -949,14 +948,14 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
       int proc;
       if (it != procs.begin()) {
          // Largest fitting work; other work values can round to the same d.
-         typename ProcSet::iterator last = it;
+         auto last = it;
          --last;
          const double best = avg_work-(last->first+weight);
-         typename ProcSet::iterator first =
+         auto first =
             procs.lower_bound(std::make_pair(last->first, -1));
          proc = first->second;
          while (first != procs.begin()) {
-            typename ProcSet::iterator prev = first;
+            auto prev = first;
             --prev;
             if (avg_work-(prev->first+weight) != best) break;
             first = procs.lower_bound(std::make_pair(prev->first, -1));
@@ -966,7 +965,7 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
          // Smallest work; other work values can round to the same d.
          const double best = avg_work-(procs.begin()->first+weight);
          proc = procs.begin()->second;
-         typename ProcSet::iterator next =
+         auto next =
             procs.upper_bound(std::make_pair(procs.begin()->first, nproc));
          while (next != procs.end() &&
                 avg_work-(next->first+weight) == best) {
@@ -976,13 +975,33 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
       }
 
       // Reuse the node: no allocation per box.
-      typename ProcSet::node_type node =
-         procs.extract(std::make_pair(work[proc], proc));
+#ifdef DEBUG_CHECK_ASSERTIONS
+      // The scan's choice, which the set must reproduce.
+      int scan_proc = 0;
+      double scan_diff = avg_work-(work[0]+weight);
+      for (int p = 1; p < nproc; p++) {
+         const double d = avg_work-(work[p]+weight);
+         if (((scan_diff>0.0)&&(d>=0.0)&&(d<scan_diff)) ||
+             ((scan_diff<0.0)&&(d>scan_diff))) {
+            scan_diff = d;
+            scan_proc = p;
+         }
+      }
+      TBOX_ASSERT(proc == scan_proc);
+#endif
+
+      auto node = procs.extract(std::make_pair(work[proc], proc));
+#ifdef DEBUG_CHECK_ASSERTIONS
+      TBOX_ASSERT(!node.empty());
+#endif
       work[proc] += weight;
       node.value() = std::make_pair(work[proc], proc);
       procs.insert(std::move(node));
       mapping.setProcessorAssignment(b, proc);
    }
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(static_cast<int>(procs.size()) == nproc);
+#endif
 }
 
 /*
@@ -1037,6 +1056,7 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
     * per box.  For more than s_max_scanned_processors processors, an
     * ordered set gives the same choice in O(log nproc) per box in the usual
     * case; many work values that round to the same d make the walk longer.
+    * Below that the scan costs less.
     */
    if (nproc <= s_max_scanned_processors) {
       for (int b = 0; b < nboxes; b++) {

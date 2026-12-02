@@ -280,13 +280,14 @@ template<int DIM> struct BalanceUtilities
 private:
    /*
     * binPack() scans all processors for each box up to this many
-    * processors, and uses privateBinPackWithOrderedSet() beyond.
+    * processors, where the scan costs less, and uses
+    * privateBinPackWithOrderedSet() beyond.
     */
    static const int s_max_scanned_processors = 16;
 
    /*
     * binPack()'s assignment for more than s_max_scanned_processors
-    * processors: the same choices in O(log nproc) per box in the usual
+    * processors: the scan's choices in O(log nproc) per box in the usual
     * case.  work holds the starting workload of each processor and is
     * updated.
     */
