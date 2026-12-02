@@ -21,6 +21,7 @@
 #include "CopyOperation.h"
 #include "SumOperation.h"
 
+#include <cstring>
 #include <limits>
 
 #define PDAT_ARRAYDATA_VERSION 1
@@ -83,6 +84,8 @@ void MessageStream::packArrayData(const pdat::ArrayData<DIM,TYPE>& arraydata,
    int n_items = arraydata.getDepth() * dest_box.size();
    int n_bytes = abstract_stream_sizeof<TYPE>(n_items);
    TYPE* dst_buffer = static_cast<TYPE*>(getPointerAndAdvanceCursor(n_bytes));
+   memset(reinterpret_cast<char*>(dst_buffer + n_items), 0,
+          n_bytes - n_items * sizeof(TYPE));
    hier::Box<DIM> src_box = hier::Box<DIM>::shift(dest_box, -src_shift);
    pdat::CopyOperation<TYPE> copyop;
    if (src_box == arraydata.getBox())
