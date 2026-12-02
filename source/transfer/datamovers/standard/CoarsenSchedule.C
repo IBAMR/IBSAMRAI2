@@ -528,7 +528,9 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxGraph()
 {
    t_gen_sched_box_graph->start();
 
-   hier::IntVector<DIM> dst_growth = getMaxGhostsToGrow();
+   const int rim_width = ownedBorderDataAreCoarsened() ? 1 : 0;
+   hier::IntVector<DIM> dst_growth =
+      getMaxGhostsToGrow() + hier::IntVector<DIM>(rim_width);
 
    tbox::Pointer< hier::BoxGraph<DIM> > box_graph =
       new hier::BoxGraph<DIM>(d_temp_crse_level->getBoxes(),
@@ -585,6 +587,13 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
 
    hier::IntVector<DIM> dst_growth = getMaxGhostsToGrow();
 
+   /*
+    * A value on the upper face of a destination ghost box may be owned by
+    * a source patch just above the ghost box, so the search reaches one
+    * cell higher when border data are taken from their owners.
+    */
+   const int rim_width = ownedBorderDataAreCoarsened() ? 1 : 0;
+
    const int dst_npatches = d_crse_level->getNumberOfPatches();
    const hier::BoxArray<DIM>& dst_boxes = d_crse_level->getBoxes();
    const hier::ProcessorMapping& dst_mapping = d_crse_level->getProcessorMapping();
@@ -592,18 +601,21 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
    /*
     * Find the pairs of remote destination and local source from the local
     * sources.  The loop below adds their transactions in the order
-    * (destination, source) that a query for each destination gives.
+    * (destination, source) that a query for each destination gives.  With
+    * a rim, the pairs come from a query grown by the rim on every side, and
+    * the loop keeps the sources that the destination's own query finds.
     */
    std::vector< std::pair<int,int> > remote_pairs;
    if (tbox::SAMRAI_MPI::getNodes() > 1) {
       box_tree->findRemoteOverlapPairs(remote_pairs, *d_crse_level->getBoxTree(),
-                                       dst_growth);
+                                       dst_growth + hier::IntVector<DIM>(rim_width));
    }
    std::size_t next_pair = 0;
 
    for (int dp = 0; dp < dst_npatches; dp++) {
 
-      if (!dst_mapping.isMappingLocal(dp)) {
+      const bool dst_is_local = dst_mapping.isMappingLocal(dp);
+      if (!dst_is_local && rim_width == 0) {
          for ( ; next_pair < remote_pairs.size() &&
                  remote_pairs[next_pair].first == dp; ++next_pair) {
             constructScheduleTransactions(d_crse_level, dp,
@@ -612,13 +624,28 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
          }
          continue;
       }
+      if (!dst_is_local) {
+         if (next_pair == remote_pairs.size() ||
+             remote_pairs[next_pair].first != dp) {
+            continue;
+         }
+         for ( ; next_pair < remote_pairs.size() &&
+                 remote_pairs[next_pair].first == dp; ++next_pair) {
+         }
+      }
 
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
       dst_box_plus_ghosts.grow(dst_growth);
+      dst_box_plus_ghosts.upper() += hier::IntVector<DIM>(rim_width);
 
       tbox::Array<int> src_nabor_indices;
-      box_tree->findOverlapIndices(src_nabor_indices, dst_box_plus_ghosts);
+      if (dst_is_local) {
+         box_tree->findOverlapIndices(src_nabor_indices, dst_box_plus_ghosts);
+      } else {
+         box_tree->findLocalOverlapIndices(src_nabor_indices,
+                                           dst_box_plus_ghosts);
+      }
 
       int src_len = src_nabor_indices.getSize();
       for (int spp = 0; spp < src_len; spp++) {
@@ -662,6 +689,22 @@ template<int DIM> hier::IntVector<DIM> CoarsenSchedule<DIM>::getMaxGhostsToGrow(
    hier::IntVector<DIM> growth(1);
    growth.max(gcw);
    return(growth);
+}
+
+template<int DIM> bool CoarsenSchedule<DIM>::ownedBorderDataAreCoarsened() const
+{
+   tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+      d_crse_level->getPatchDescriptor();
+   for (int nc = 0; nc < d_coarsen_classes->getNumberOfEquivalenceClasses(); nc++) {
+      const typename xfer::CoarsenClasses<DIM>::Data& rep_item =
+         d_coarsen_classes->getClassRepresentative(nc);
+      if (descriptor->getPatchDataFactory(rep_item.d_dst)->
+             dataLivesOnPatchBorder() &&
+          rep_item.d_gcw_to_coarsen == s_constant_zero_intvector) {
+         return(true);
+      }
+   }
+   return(false);
 }
 
 /*

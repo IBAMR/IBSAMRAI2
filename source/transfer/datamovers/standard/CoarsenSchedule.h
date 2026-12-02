@@ -244,6 +244,12 @@ private:
    hier::IntVector<DIM> getMaxGhostsToGrow() const;   
 
    /*!
+    * @brief Return true if some item takes data on patch borders only from
+    * the source patch that owns them.
+    */
+   bool ownedBorderDataAreCoarsened() const;
+
+   /*!
     * @brief Function that constructs schedule transactions that
     * move data from source patch on source level to destination patch
     * on destination level.
