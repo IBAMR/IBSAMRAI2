@@ -217,14 +217,17 @@ EdgeGeometry<DIM>::computeOwnedBorderData(
        */
       int n = 0;
       for (int k = 0; k < (1 << DIM); k++) {
-         if ((k >> d) & 1) continue;
+         if ((k >> d) & 1) {
+            continue;
+         }
          for (int i = 0; i < DIM; i++) {
             offsets[n](i) = (k >> i) & 1;
          }
          n++;
       }
       hier::BoxGeometry<DIM>::computeOwnedBorderBoxes(
-         owned_border_data, d * (num_offsets - 1), boxes, owner_box, offsets, num_offsets);
+         owned_border_data, d * (num_offsets - 1), boxes, owner_box, offsets,
+            num_offsets);
    }
 }
 
@@ -251,7 +254,9 @@ EdgeGeometry<DIM>::restrictOverlapToOwnedData(
        */
       int n = 0;
       for (int k = 0; k < (1 << DIM); k++) {
-         if ((k >> d) & 1) continue;
+         if ((k >> d) & 1) {
+            continue;
+         }
          for (int i = 0; i < DIM; i++) {
             offsets[n](i) = (k >> i) & 1;
          }
@@ -315,7 +320,9 @@ EdgeGeometry<DIM>::calculateOwnedOverlap(
           */
          int n = 0;
          for (int k = 0; k < (1 << DIM); k++) {
-            if ((k >> d) & 1) continue;
+            if ((k >> d) & 1) {
+               continue;
+            }
             for (int i = 0; i < DIM; i++) {
                offsets[n](i) = (k >> i) & 1;
             }
@@ -329,11 +336,13 @@ EdgeGeometry<DIM>::calculateOwnedOverlap(
                boxes.removeIntersections(together, toEdgeBox(d_box, d));
                hier::BoxGeometry<DIM>::intersectOverlapBoxes(
                   dst_boxes[d], boxes, src_box,
-                  owned_border_data, d * (num_offsets - 1), offsets, num_offsets);
+                  owned_border_data, d * (num_offsets - 1), offsets,
+                     num_offsets);
             } else {
                hier::BoxGeometry<DIM>::intersectOverlapBox(
                   dst_boxes[d], together, src_box,
-                  owned_border_data, d * (num_offsets - 1), offsets, num_offsets);
+                  owned_border_data, d * (num_offsets - 1), offsets,
+                     num_offsets);
             }
          }
       }

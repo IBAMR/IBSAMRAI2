@@ -502,8 +502,10 @@ template<int DIM> void RefineSchedule<DIM>::reset(
    TBOX_ASSERT(!refine_classes.isNull());
 #endif
    int iri = 0;
-   for (int nc = 0; nc < refine_classes->getNumberOfEquivalenceClasses(); nc++) {
-      for (typename tbox::List<typename xfer::RefineClasses<DIM>::Data>::Iterator
+   typedef typename xfer::RefineClasses<DIM>::Data Item;
+   const int num_classes = refine_classes->getNumberOfEquivalenceClasses();
+   for (int nc = 0; nc < num_classes; nc++) {
+      for (typename tbox::List<Item>::Iterator
               l(refine_classes->getIterator(nc)); l; l++, iri++) {
          if ((iri < d_omits_copies_within_patches.getSize()) &&
              d_omits_copies_within_patches[iri] &&
@@ -1679,7 +1681,9 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
             descriptor->getPatchDataFactory(
                d_refine_classes->getClassRepresentative(nc).d_scratch);
          for (int mc = 0; mc < nc; mc++) {
-            if (d_owner_class[mc] != mc) continue;
+            if (d_owner_class[mc] != mc) {
+               continue;
+            }
             tbox::Pointer< hier::PatchDataFactory<DIM> > other =
                descriptor->getPatchDataFactory(
                   d_refine_classes->getClassRepresentative(mc).d_scratch);
@@ -1736,7 +1740,8 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
     * release them.
     */
    d_owned_dst_patch_id = -1;
-   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > >().swap(d_dst_geometry);
+   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > > no_geometry;
+   no_geometry.swap(d_dst_geometry);
    std::unordered_map< int, tbox::Pointer< hier::BoxGeometry<DIM> > >().
       swap(d_src_geometry);
 
@@ -2003,7 +2008,8 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    std::vector< std::pair<int,int> > remote_pairs;
    if (find_remote_pairs) {
       box_tree->findRemoteOverlapPairs(remote_pairs, *dst_level->getBoxTree(),
-                                       dst_growth + hier::IntVector<DIM>(rim_width));
+                                       dst_growth +
+                                          hier::IntVector<DIM>(rim_width));
    }
    std::size_t next_pair = 0;
 
@@ -2070,7 +2076,8 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
             unfilled_boxes[dp].resetFillBoxes(hier::BoxList<DIM>());
          } else {
             unfilled_boxes[dp] = fill_boxes[dp];
-            box_tree->removeIntersections(unfilled_boxes[dp].getBoxListToChange());
+            box_tree->removeIntersections(
+               unfilled_boxes[dp].getBoxListToChange());
          }
       }
 
@@ -2634,21 +2641,13 @@ template<int DIM> void RefineSchedule<DIM>::constructUnlistedShiftTransactions(
    }
 }
 
-/*
-*************************************************************************
-*
-* Private utility function that constructs schedule transactions that
-* move data from source patch on source level to destination patch
-* on destination level on regions defined by list of fil boxes.
-*
-*************************************************************************
-*/
-
-template<int DIM> bool RefineSchedule<DIM>::ownedBorderDataAreTransferred() const
+template<int DIM> bool
+RefineSchedule<DIM>::ownedBorderDataAreTransferred() const
 {
    tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
       d_dst_level->getPatchDescriptor();
-   for (int nc = 0; nc < d_refine_classes->getNumberOfEquivalenceClasses(); nc++) {
+   const int num_classes = d_refine_classes->getNumberOfEquivalenceClasses();
+   for (int nc = 0; nc < num_classes; nc++) {
       const typename xfer::RefineClasses<DIM>::Data& rep_item =
          d_refine_classes->getClassRepresentative(nc);
       if (rep_item.d_var_fill_pattern->restrictOverlapsToOwnedData() &&
@@ -2659,6 +2658,16 @@ template<int DIM> bool RefineSchedule<DIM>::ownedBorderDataAreTransferred() cons
    }
    return(false);
 }
+
+/*
+*************************************************************************
+*
+* Private utility function that constructs schedule transactions that
+* move data from source patch on source level to destination patch
+* on destination level on regions defined by list of fil boxes.
+*
+*************************************************************************
+*/
 
 template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
    const tbox::Pointer<tbox::Schedule>& fine_priority_schedule,
@@ -2768,9 +2777,13 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
          bool transaction_needed = !same_patch_no_shift;
 	 for (typename tbox::List<typename xfer::RefineClasses<DIM>::Data>::Iterator
                  l(d_refine_classes->getIterator(nc)); l; l++) {
-            if (l().d_scratch != l().d_src) transaction_needed = true;
+            if (l().d_scratch != l().d_src) {
+               transaction_needed = true;
+            }
          }
-         if (!transaction_needed) continue;
+         if (!transaction_needed) {
+            continue;
+         }
 
          tbox::Pointer< hier::BoxGeometry<DIM> >& src_geometry =
             d_src_geometry[src_patch_id * num_equiv_classes + nc];
@@ -2811,9 +2824,12 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                hier::BoxList<DIM> supplied_region;
                const hier::Box<DIM> ghost_box(
                   hier::Box<DIM>::grow(dst_box, dst_gcw));
-               for (typename hier::BoxList<DIM>::Iterator b(fill_boxes); b; b++) {
+               for (typename hier::BoxList<DIM>::Iterator b(fill_boxes); b;
+                    b++) {
                   hier::Box<DIM> box(ghost_box * b());
-                  if (box.empty()) continue;
+                  if (box.empty()) {
+                     continue;
+                  }
                   if (src_next_to_fill_box || box == ghost_box) {
                      box.grow(s_constant_one_intvector);
                   }
@@ -2833,7 +2849,8 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                   }
                } else {
                   hier::BoxList<DIM> uncovered_region(supplied_region);
-                  src_level->getBoxTree()->removeIntersections(uncovered_region);
+                  src_level->getBoxTree()->removeIntersections(
+                     uncovered_region);
                   if (!uncovered_region.isEmpty()) {
                      supplying_src_boxes.removeIntersections(uncovered_region);
                   }

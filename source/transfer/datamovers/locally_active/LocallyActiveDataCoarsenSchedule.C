@@ -806,7 +806,8 @@ void LocallyActiveDataCoarsenSchedule<DIM>::constructScheduleTransactions(
                            hier::BoxList<DIM> uncovered_boxes;
                            if (!l().d_fine_bdry_reps_var) {
                               uncovered_boxes.appendItem(src_region);
-                              uncovered_boxes.removeIntersections(src_boxes_nearby);
+                              uncovered_boxes.removeIntersections(
+                                 src_boxes_nearby);
                            }
                            src_boxes_nearby.shift(shift);
                            tbox::Array< hier::BoxList<DIM> > owned_border_data;
@@ -817,20 +818,24 @@ void LocallyActiveDataCoarsenSchedule<DIM>::constructScheduleTransactions(
                               shifted, owned_border_data);
 
                            if (!uncovered_boxes.isEmpty()) {
-                              hier::BoxList<DIM> domain(dst_level->getPhysicalDomain());
+                              hier::BoxList<DIM>
+                                 domain(dst_level->getPhysicalDomain());
                               const hier::IntVector<DIM> periodic_shift =
                                  dst_level->getGridGeometry()->
                                     getPeriodicShift(dst_level->getRatio());
                               hier::IntVector<DIM> periodic_growth(0);
                               for (int d = 0; d < DIM; d++) {
-                                 if (periodic_shift(d) != 0) periodic_growth(d) = 1;
+                                 if (periodic_shift(d) != 0) {
+                                    periodic_growth(d) = 1;
+                                 }
                               }
                               domain.grow(periodic_growth);
 
                               uncovered_boxes.intersectBoxes(domain);
                               if (!uncovered_boxes.isEmpty()) {
                                  uncovered_boxes.shift(shift);
-                                 item_overlap = dst_geometry->removeOverlapOnBoxes(
+                                 item_overlap =
+                                    dst_geometry->removeOverlapOnBoxes(
                                     item_overlap, uncovered_boxes);
                               }
                            }

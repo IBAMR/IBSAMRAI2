@@ -157,7 +157,8 @@ template<int DIM> void BoxGeometry<DIM>::intersectOverlapBox(
       if (border_boxes.isEmpty()) {
          continue;
       }
-      const Box<DIM> border_box(overlap_box * Box<DIM>::shift(src_box, offsets[k]));
+      const Box<DIM> border_box(overlap_box * Box<DIM>::shift(src_box,
+                                                              offsets[k]));
       if (border_box.empty()) {
          continue;
       }

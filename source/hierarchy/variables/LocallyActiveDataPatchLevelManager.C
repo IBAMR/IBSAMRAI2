@@ -117,7 +117,9 @@ void LocallyActiveDataPatchLevelManager<DIM>::findActiveOverlapBoxes(
    d_patch_level->getBoxTree()->findOverlapIndices(indices, box);
    for (int i = 0; i < indices.getSize(); i++) {
       const int p = indices[i];
-      if (!getPatchDataActive(patch_data_id, PatchNumber(p))) continue;
+      if (!getPatchDataActive(patch_data_id, PatchNumber(p))) {
+         continue;
+      }
       if (!(boxes[p] * box).empty()) {
          overlap_boxes.appendItem(boxes[p]);
       }

@@ -407,7 +407,9 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
             descriptor->getPatchDataFactory(
                d_coarsen_classes->getClassRepresentative(nc).d_dst);
          for (int mc = 0; mc < nc; mc++) {
-            if (d_owner_class[mc] != mc) continue;
+            if (d_owner_class[mc] != mc) {
+               continue;
+            }
             tbox::Pointer< hier::PatchDataFactory<DIM> > other =
                descriptor->getPatchDataFactory(
                   d_coarsen_classes->getClassRepresentative(mc).d_dst);
@@ -455,7 +457,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
     */
    std::unordered_map< int, tbox::Pointer< hier::BoxGeometry<DIM> > >().
       swap(d_src_geometry);
-   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > >().swap(d_dst_geometry);
+   std::vector< tbox::Pointer< hier::BoxGeometry<DIM> > > no_geometry;
+   no_geometry.swap(d_dst_geometry);
    d_dst_geometry_patch_id = -1;
    std::unordered_map< int, hier::BoxList<DIM> >().swap(d_uncovered_near_src);
    std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >().
@@ -608,7 +611,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
    std::vector< std::pair<int,int> > remote_pairs;
    if (tbox::SAMRAI_MPI::getNodes() > 1) {
       box_tree->findRemoteOverlapPairs(remote_pairs, *d_crse_level->getBoxTree(),
-                                       dst_growth + hier::IntVector<DIM>(rim_width));
+                                       dst_growth +
+                                          hier::IntVector<DIM>(rim_width));
    }
    std::size_t next_pair = 0;
 
@@ -695,7 +699,8 @@ template<int DIM> bool CoarsenSchedule<DIM>::ownedBorderDataAreCoarsened() const
 {
    tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
       d_crse_level->getPatchDescriptor();
-   for (int nc = 0; nc < d_coarsen_classes->getNumberOfEquivalenceClasses(); nc++) {
+   const int num_classes = d_coarsen_classes->getNumberOfEquivalenceClasses();
+   for (int nc = 0; nc < num_classes; nc++) {
       const typename xfer::CoarsenClasses<DIM>::Data& rep_item =
          d_coarsen_classes->getClassRepresentative(nc);
       if (descriptor->getPatchDataFactory(rep_item.d_dst)->
@@ -727,6 +732,8 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
    TBOX_ASSERT(!dst_level.isNull());
    TBOX_ASSERT(!src_level.isNull());
 #endif
+
+   typedef typename xfer::CoarsenClasses<DIM>::Data Item;
 
    tbox::Pointer< hier::PatchDescriptor<DIM> > dst_patch_descriptor =
       dst_level->getPatchDescriptor();
@@ -855,7 +862,8 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                hier::Box<DIM>::grow(src_box, s_constant_one_intvector);
             if (d_uncovered_near_src.find(src_patch_id) ==
                 d_uncovered_near_src.end()) {
-               hier::BoxList<DIM>& uncovered = d_uncovered_near_src[src_patch_id];
+               hier::BoxList<DIM>& uncovered =
+                  d_uncovered_near_src[src_patch_id];
                uncovered.appendItem(src_region);
                src_level->getBoxTree()->removeIntersections(uncovered);
             }
@@ -864,8 +872,9 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
             const int owner_id =
                src_patch_id * num_equiv_classes + d_owner_class[nc];
             if (shift == s_constant_zero_intvector) {
-               typename std::unordered_map< int, tbox::Array< hier::BoxList<DIM> > >::
-                  iterator owned = d_owned_border_data.find(owner_id);
+               typedef tbox::Array< hier::BoxList<DIM> > BorderData;
+               typename std::unordered_map<int, BorderData>::iterator owned =
+                  d_owned_border_data.find(owner_id);
                if (owned == d_owned_border_data.end()) {
                   hier::BoxList<DIM> src_boxes_nearby(src_region);
                   if (!uncovered_near_src.isEmpty()) {
@@ -928,18 +937,23 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
          if ( restrict_to_owned_data && !overlap->isOverlapEmpty() &&
               !d_uncovered_near_src[src_patch_id].isEmpty() ) {
             bool fine_bdry_reps_var = true;
-            for (typename tbox::List<typename xfer::CoarsenClasses<DIM>::Data>::Iterator
+            for (typename tbox::List<Item>::Iterator
                     l(d_coarsen_classes->getIterator(nc)); l; l++) {
-               fine_bdry_reps_var = fine_bdry_reps_var && l().d_fine_bdry_reps_var;
+               fine_bdry_reps_var = fine_bdry_reps_var &&
+                  l().d_fine_bdry_reps_var;
             }
             if (!fine_bdry_reps_var) {
                if (!d_found_grown_domain) {
-                  d_grown_domain = hier::BoxList<DIM>(dst_level->getPhysicalDomain());
+                  d_grown_domain =
+                     hier::BoxList<DIM>(dst_level->getPhysicalDomain());
                   const hier::IntVector<DIM> periodic_shift =
-                     dst_level->getGridGeometry()->getPeriodicShift(dst_level->getRatio());
+                     dst_level->getGridGeometry()->
+                        getPeriodicShift(dst_level->getRatio());
                   hier::IntVector<DIM> periodic_growth(0);
                   for (int d = 0; d < DIM; d++) {
-                     if (periodic_shift(d) != 0) periodic_growth(d) = 1;
+                     if (periodic_shift(d) != 0) {
+                        periodic_growth(d) = 1;
+                     }
                   }
                   d_grown_domain.grow(periodic_growth);
                   d_found_grown_domain = true;
@@ -947,7 +961,8 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                typename std::unordered_map< int, hier::BoxList<DIM> >::iterator
                   in_domain = d_uncovered_near_src_in_domain.find(src_patch_id);
                if (in_domain == d_uncovered_near_src_in_domain.end()) {
-                  in_domain = d_uncovered_near_src_in_domain.insert(std::make_pair(
+                  in_domain =
+                     d_uncovered_near_src_in_domain.insert(std::make_pair(
                      src_patch_id, d_uncovered_near_src[src_patch_id])).first;
                   in_domain->second.intersectBoxes(d_grown_domain);
                }
@@ -955,12 +970,13 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                if (!uncovered_boxes.isEmpty()) {
                   uncovered_boxes.shift(shift);
                   overlap_off_interface =
-                     dst_geometry->removeOverlapOnBoxes(overlap, uncovered_boxes);
+                     dst_geometry->removeOverlapOnBoxes(overlap,
+                                                        uncovered_boxes);
                }
             }
          }
 
-         for (typename tbox::List<typename xfer::CoarsenClasses<DIM>::Data>::Iterator 
+         for (typename tbox::List<Item>::Iterator
                  l(d_coarsen_classes->getIterator(nc)); l; l++) {
 
             const tbox::Pointer< hier::BoxOverlap<DIM> >& item_overlap =

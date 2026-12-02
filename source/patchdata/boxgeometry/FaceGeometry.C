@@ -214,7 +214,8 @@ FaceGeometry<DIM>::computeOwnedBorderData(
          owned_border_data, d, boxes, owner_box, offsets, 2);
 
       hier::BoxList<DIM> face_boxes;
-      for (typename hier::BoxList<DIM>::Iterator b(owned_border_data[d]); b; b++) {
+      for (typename hier::BoxList<DIM>::Iterator b(owned_border_data[d]); b;
+           b++) {
          hier::Box<DIM> face_box;
          for (int i = 0; i < DIM; i++) {
             face_box.lower(i) = b().lower((d + i) % DIM);

@@ -525,6 +525,13 @@ private:
     * @brief Function that constructs schedule transactions that 
     * move data from source patch on source level to destination patch
     * on destination level on regions defined by list of fill boxes.
+    *
+    * The rim of the fill boxes is the layer of cells one cell wide around
+    * them.  uncovered_boxes, if not NULL, holds the cells of the fill boxes
+    * and of their rim that the source level does not cover; the unfilled
+    * boxes are only those in the fill boxes.  unlisted_shifts, if not
+    * NULL, holds periodic shifts that the source level does not list for
+    * the source patch.
     */
    void constructScheduleTransactions(
       const tbox::Pointer<tbox::Schedule>& fine_priority_schedule,

@@ -79,7 +79,8 @@ void MultiblockCoarsenAlgorithm<DIM>::registerCoarsen(
    tbox::Pointer<hier::Variable<DIM> > var;
    if (!var_db->mapIndexToVariable(src, var)) {
       TBOX_ERROR("MultiblockCoarsenAlgorithm<DIM>::registerCoarsen error..."
-                 << "\nNo variable associated with src patch data index." << std::endl);
+                 << "\nNo variable associated with src patch data index."
+                 << std::endl);
    }
 
    data.d_fine_bdry_reps_var = var->fineBoundaryRepresentsVariable();

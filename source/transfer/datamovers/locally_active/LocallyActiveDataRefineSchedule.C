@@ -811,12 +811,16 @@ void LocallyActiveDataRefineSchedule<DIM>::finishScheduleConstruction(
        */
 
       if (src_level == d_dst_level) {
-         for (typename hier::PatchLevel<DIM>::Iterator p(d_coarse_level); p; p++) {
+         for (typename hier::PatchLevel<DIM>::Iterator p(d_coarse_level); p;
+              p++) {
             const int fp = d_coarse_to_fine_mapping[p()];
             const hier::Box<DIM>& fine_box = d_dst_level->getBoxes()[fp];
-            for (typename tbox::List< xfer::LocallyActiveDataFillBox<DIM> >::Iterator
-                    fbi(d_la_fine_fill_boxes[p()].getLocallyActiveDataBoxes()); fbi; fbi++) {
-               for (typename tbox::List<const typename xfer::RefineClasses<DIM>::Data*>::Iterator
+            typedef xfer::LocallyActiveDataFillBox<DIM> FillBox;
+            typedef typename xfer::RefineClasses<DIM>::Data Item;
+            for (typename tbox::List<FillBox>::Iterator
+                    fbi(d_la_fine_fill_boxes[p()].getLocallyActiveDataBoxes());
+                 fbi; fbi++) {
+               for (typename tbox::List<const Item*>::Iterator
                        vi(fbi().getActiveRefineVarData()); vi; vi++) {
                   tbox::Pointer< hier::PatchDataFactory<DIM> > factory =
                      d_dst_level->getPatchDescriptor()->
@@ -1279,7 +1283,8 @@ void LocallyActiveDataRefineSchedule<DIM>::refineScratchData() const
 
    saved_data_stream.resetIndex();
    for (size_t i = 0; i < saved_data.size(); i++) {
-      saved_data[i].first->unpackStream(saved_data_stream, *saved_data[i].second);
+      saved_data[i].first->unpackStream(saved_data_stream,
+                                        *saved_data[i].second);
    }
 }
 
@@ -1551,7 +1556,9 @@ void LocallyActiveDataRefineSchedule<DIM>::generateCommunicationSchedule(
                for (typename tbox::List< hier::IntVector<DIM> >::Iterator
                        sh(src_level->getShiftsForPatch(src_indices[j]));
                     sh; sh++) {
-                  if (sh() == shift) listed = true;
+                  if (sh() == shift) {
+                     listed = true;
+                  }
                }
                if (!listed && image.intersects(search_box) &&
                    !image.intersects(fill_box)) {
@@ -1778,7 +1785,8 @@ void LocallyActiveDataRefineSchedule<DIM>::generateCommunicationSchedule(
                                     hier::BoxList<DIM> supplied_region;
                                     for (int j = 0; j < num_fill_boxes; j++) {
                                        if (!src_regions[j].empty()) {
-                                          supplied_region.appendItem(src_regions[j]);
+                                          supplied_region.appendItem(
+                                             src_regions[j]);
                                        }
                                     }
                                     hier::BoxList<DIM> supplying_src_boxes;
@@ -1793,13 +1801,17 @@ void LocallyActiveDataRefineSchedule<DIM>::generateCommunicationSchedule(
                                               hier::PatchDataId(src_id),
                                               hier::PatchNumber(
                                                  unlisted_src_patch_ids[n]))) {
+                                          const int sp =
+                                             unlisted_src_patch_ids[n];
+                                          const hier::IntVector<DIM> shift(
+                                             unlisted_shifts[n].getFirstItem());
                                           supplying_src_boxes.appendItem(
                                              hier::Box<DIM>::shift(
-                                                src_boxes[unlisted_src_patch_ids[n]],
-                                                unlisted_shifts[n].getFirstItem()));
+                                                src_boxes[sp], shift));
                                        }
                                     }
-                                    supplying_src_boxes.intersectBoxes(supplied_region);
+                                    supplying_src_boxes.intersectBoxes(
+                                       supplied_region);
                                     dst_geometry->computeOwnedBorderData(
                                        owned_border_data[ritem_count],
                                        supplying_src_boxes,
