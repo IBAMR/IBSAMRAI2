@@ -678,7 +678,8 @@ template<int DIM> void PatchLevel<DIM>::setCoarsenedPatchLevel(
                                     defer_boundary_box_creation);
 
    /*
-    * Coarsening the level changes no patch's boundary flags.
+    * A coarsened level takes the fine level's boundary flags, as its patch
+    * geometries above take the fine level's flags for each side.
     */
    for (int p = 0; p < d_number_patches; p++) {
       d_patch_touches_regular_boundary[p] =
