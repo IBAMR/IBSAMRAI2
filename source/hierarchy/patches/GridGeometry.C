@@ -269,17 +269,32 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
                   continue;
                }
 
+               /*
+                * A side touches the boundary if some cell of the layer
+                * beyond it is outside the domain because of this direction:
+                * moved back into the patch's extent in this direction, it is
+                * inside.  The other cells beyond it, such as the ends of a
+                * column along an edge parallel to this direction, are
+                * outside because of other directions.
+                */
                bool lower_side = false;
                bool upper_side = false;
-               for (typename BoxList<DIM>::Iterator bl(physical_list); bl; bl++) {
-                  if (bl().lower()(nd) < box.lower(nd)) {
-                     lower_side = true;
-                  }
-                  if (bl().upper()(nd) > box.upper(nd)) {
-                     upper_side = true;
-                  }
-                  if (lower_side && upper_side) {
-                     break;
+               for (typename BoxList<DIM>::Iterator bl(physical_list);
+                    bl && !(lower_side && upper_side); bl++) {
+                  for (int side = 0; side < 2; side++) {
+                     const int beyond = (side == 0) ? box.lower(nd) - 1
+                                                    : box.upper(nd) + 1;
+                     if (bl().lower(nd) > beyond || bl().upper(nd) < beyond) {
+                        continue;
+                     }
+                     Box<DIM> moved(bl());
+                     moved.lower(nd) = moved.upper(nd) =
+                        (side == 0) ? box.lower(nd) : box.upper(nd);
+                     BoxList<DIM> inside(moved);
+                     inside.intersectBoxes(image_domain);
+                     if (!inside.isEmpty()) {
+                        (side == 0 ? lower_side : upper_side) = true;
+                     }
                   }
                }
 
