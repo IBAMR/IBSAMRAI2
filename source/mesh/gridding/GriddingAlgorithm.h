@@ -235,20 +235,21 @@ namespace SAMRAI {
  *       If true, a regrid keeps an existing level, the same PatchLevel object
  *       with the patch data that a replaced level would have been initialized
  *       from, whenever the new boxes, in the same order, and the new processor
- *       mapping equal the level's own.  A kept level gets no copy, no boundary
- *       fill, and no overwrite of values that patches share; the strategy's
- *       initializeKeptLevelData() is called instead of initializeLevelData(),
- *       at the same point, and resetHierarchyConfiguration() still covers the
- *       level.  Each kept level writes a line "GriddingAlgorithm: keeping
- *       level ..." to the log.  This applies whether the new boxes come from
- *       tagging, from boxes read with read_regrid_boxes, or from user-supplied
- *       refine boxes that are load balanced again.  Unchanged user-supplied
- *       boxes that are not load balanced again keep the level, with or without
- *       this key, and call neither initializeLevelData() nor
- *       initializeKeptLevelData().  The tag and initialize strategy must
- *       return true from canKeepUnchangedLevels(), or the constructor stops
- *       with an error.  MultiblockGriddingAlgorithm does not read this key.
- *       The default is false.  It is read from input only.
+ *       mapping equal the level's own.  GriddingAlgorithm then does not remove
+ *       or remake the level and does not call initializeLevelData(); it calls
+ *       the strategy's initializeKeptLevelData() at the same point, and the
+ *       level's data after the regrid are whatever that function leaves.
+ *       resetHierarchyConfiguration() still covers the level.  Each kept level
+ *       writes a line "GriddingAlgorithm: keeping level ..." to the log.  This
+ *       applies whether the new boxes come from tagging, from boxes read with
+ *       read_regrid_boxes, or from user-supplied refine boxes that are load
+ *       balanced again.  Unchanged user-supplied boxes that are not load
+ *       balanced again keep the level, with or without this key, and call
+ *       neither initializeLevelData() nor initializeKeptLevelData().  The tag
+ *       and initialize strategy must return true from
+ *       canKeepUnchangedLevels(), or the constructor stops with an error.
+ *       MultiblockGriddingAlgorithm does not read this key.  The default is
+ *       false.  It is read from input only.
  *
  *    - \b    write_regrid_boxes
  *       Output sequence of refine boxes to file.
@@ -696,8 +697,8 @@ private:
       const int coarse_level_number ) const;
 
    /*
-    * Whether a regrid may keep old_level: it exists, and new_boxes, in
-    * order, and new_mapping equal its own.
+    * Return true if a regrid may keep old_level: it exists, and new_boxes,
+    * in order, and new_mapping equal its own; otherwise, return false.
     */
    bool levelIsUnchanged(
       const tbox::Pointer< hier::PatchLevel<DIM> >& old_level,
@@ -990,10 +991,11 @@ private:
    */
    char d_check_overlapping_patches;
 
-   /*
-     Whether a regrid keeps a level whose boxes and processor mapping are
-     unchanged (input key "keep_unchanged_levels", default false).
-   */
+   /*!
+    * @brief Whether a regrid keeps a level whose boxes and processor
+    * mapping are unchanged (input key "keep_unchanged_levels", default
+    * false).
+    */
    bool d_keep_unchanged_levels;
 
    /*

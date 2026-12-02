@@ -1327,10 +1327,10 @@ template<int DIM> void GriddingAlgorithm<DIM>::regridFinerLevel(
 /*
 *************************************************************************
 *                                                                       *
-* Whether a regrid may keep a level: it exists, and the new boxes, in   *
-* order, and the new processor mapping equal its own.  Boxes and        *
-* mapping are the same on every processor, so every processor decides   *
-* alike; Debug builds check it.                                         *
+* Return true if a regrid may keep a level: it exists, and the new      *
+* boxes, in order, and the new processor mapping equal its own;         *
+* otherwise, return false.  Boxes and mapping are the same on every     *
+* processor, so every processor decides alike; Debug builds check it.   *
 *                                                                       *
 *************************************************************************
 */
