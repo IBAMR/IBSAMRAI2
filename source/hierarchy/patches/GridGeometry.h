@@ -20,6 +20,7 @@
 #include "BoundaryBox.h"
 #include "BoxArray.h"
 #include "BoxList.h"
+#include "BoxTree.h"
 #include "IntVector.h"
 #include "Patch.h"
 #include "PatchDescriptor.h"
@@ -303,6 +304,14 @@ public:
       bool do_all_patches = false) const;
 
    /*!
+    * @brief Return max(1, ghost_width): every boundary box of a patch lies
+    * in the patch box grown by this width, so domain boxes outside it do
+    * not change the patch's boundary boxes.
+    */
+   static IntVector<DIM> getBoundaryBoxRegionWidth(
+      const IntVector<DIM>& ghost_width);
+
+   /*!
     * @brief Compute boundary boxes for patch
     *
     * Decompose patch boundary region into pieces depending on spatial dim.
@@ -322,7 +331,9 @@ private:
     * @brief Compute boundary boxes for patch from a prepared domain list
     *
     * Same as getBoundaryBoxes(), except that domain_list holds the domain
-    * boxes already grown by periodic_shift.
+    * boxes already grown by periodic_shift.  It may hold only the grown
+    * domain boxes that intersect box grown by
+    * getBoundaryBoxRegionWidth(ghosts).
     */
    void getBoundaryBoxesFromDomainList(
       tbox::Array< BoundaryBox<DIM> > boundaries[DIM],

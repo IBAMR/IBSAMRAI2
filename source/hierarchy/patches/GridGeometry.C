@@ -100,6 +100,11 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
    if (periodic_shift != IntVector<DIM>(0)) {
       domain_list.grow(periodic_shift);
    }
+   const BoxArray<DIM> grown_domain(domain_list);
+   const BoxTree<DIM> grown_domain_tree(grown_domain);
+
+   const IntVector<DIM> region_width(getBoundaryBoxRegionWidth(ghost_width));
+   tbox::Array<int> nearby;
 
    for (typename PatchLevel<DIM>::Iterator ip(&level); ip; ip++) {
       tbox::Pointer< Patch<DIM> > patch = level.getPatch(ip());
@@ -118,7 +123,16 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
           * boundary boxes of the face type.
           */
 
-         getBoundaryBoxesFromDomainList(&boundaries[n], box, domain_list,
+         Box<DIM> region(box);
+         region.grow(region_width);
+         grown_domain_tree.findOverlapIndices(nearby, region);
+         BoxList<DIM> nearby_domain_boxes;
+         for (int i = 0; i < nearby.getSize(); i++) {
+            nearby_domain_boxes.appendItem(grown_domain[nearby[i]]);
+         }
+
+         getBoundaryBoxesFromDomainList(&boundaries[n], box,
+                                        nearby_domain_boxes,
                                         ghost_width, periodic_shift);
 
          for (int j = 0; j < DIM; j++) {
@@ -132,6 +146,14 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
          }
       }
    }
+}
+
+template<int DIM> IntVector<DIM> GridGeometry<DIM>::getBoundaryBoxRegionWidth(
+   const IntVector<DIM>& ghost_width)
+{
+   IntVector<DIM> width(1);
+   width.max(ghost_width);
+   return width;
 }
 
 /*
