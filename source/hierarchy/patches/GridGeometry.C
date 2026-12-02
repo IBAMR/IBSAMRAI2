@@ -166,22 +166,35 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
    BoxList<DIM> domain_interior(domain);
 
    /*
-    * The domain and its periodic images: a cell outside them is outside the
-    * physical domain.
+    * A patch can touch a regular boundary only at an edge or a node, with
+    * no regular face, only if the domain has more than one box and at
+    * least two directions are not periodic.  Only then is the search
+    * below needed, with the domain grown by the periodic shift: near the
+    * domain, a cell outside it is outside the domain and its periodic
+    * images, since a valid domain spans each periodic direction.
     */
-   BoxList<DIM> image_domain(domain);
+   int non_periodic_directions = 0;
    for (int d = 0; d < DIM; d++) {
-      if (periodic_shift(d) != 0) {
-         IntVector<DIM> shift(0);
-         shift(d) = periodic_shift(d);
-         BoxList<DIM> images;
-         for (typename BoxList<DIM>::Iterator b(image_domain); b; b++) {
-            images.appendItem(Box<DIM>::shift(b(), shift));
-            images.appendItem(Box<DIM>::shift(b(), -shift));
-         }
-         image_domain.catenateItems(images);
+      if (periodic_shift(d) == 0) {
+         non_periodic_directions++;
       }
    }
+   const bool find_edge_contact =
+      domain.getNumberOfBoxes() > 1 && non_periodic_directions >= 2;
+   BoxList<DIM> image_domain;
+   if (find_edge_contact) {
+      image_domain = BoxList<DIM>(domain);
+      image_domain.grow(periodic_shift);
+   }
+
+   /*
+    * In a one-box domain, a patch box inside the domain touches the
+    * boundary only through faces, on the sides where its bounds equal the
+    * domain's, so its flags follow from comparing the two boxes.  Other
+    * boxes, such as boxes of a temporary level that cross a periodic
+    * boundary, take the general path below.
+    */
+   const bool one_box_domain = (domain.getNumberOfBoxes() == 1);
 
    /*
     * Every processor computes the flags of every patch of the level, from
@@ -189,6 +202,19 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
     */
    for (int ip = 0; ip < level.getNumberOfPatches(); ip++) {
       const Box<DIM>& box = level.getBoxForPatch(ip);
+
+      if (one_box_domain && domain[0].contains(box)) {
+         for (int nd = 0; nd < DIM; nd++) {
+            const bool periodic = (periodic_shift(nd) != 0);
+            const bool lower = (box.lower(nd) == domain[0].lower(nd));
+            const bool upper = (box.upper(nd) == domain[0].upper(nd));
+            touches_regular_bdry[ip][nd][0] = lower && !periodic;
+            touches_periodic_bdry[ip][nd][0] = lower && periodic;
+            touches_regular_bdry[ip][nd][1] = upper && !periodic;
+            touches_periodic_bdry[ip][nd][1] = upper && periodic;
+         }
+         continue;
+      }
 
       /*
        * Create a list of boxes inside a layer of one cell outside the patch.
@@ -249,14 +275,15 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
          }
 
          /*
-          * A patch that touches no physical face can still touch the
-          * physical boundary only at an edge or a corner, such as the
-          * concave corner of an L-shaped domain, also when it touches a
-          * periodic face.  Cells next to the patch outside the domain and
-          * its periodic images find it.  A patch that touches a physical
-          * face already gets every boundary box from getBoundaryBoxes().
+          * A patch that touches no regular boundary through a face can
+          * touch one only at an edge or a node, as at the concave corner of
+          * an L-shaped domain, whether or not it touches a periodic
+          * boundary.  Such a patch has cells in the layer around it that
+          * are outside the domain and its periodic images.  A patch that
+          * touches a regular boundary through a face already gets every
+          * boundary box from getBoundaryBoxes().
           */
-         if (!regular_bdry_located) {
+         if (!regular_bdry_located && find_edge_contact) {
             BoxList<DIM> physical_list(bdry_list);
             physical_list.removeIntersections(image_domain);
             for (int nd = 0; nd < DIM; nd++) {
@@ -264,17 +291,32 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
                   continue;
                }
 
+               /*
+                * A side touches the boundary if some cell of the layer
+                * beyond it is outside the domain because of this direction:
+                * moved back into the patch's extent in this direction, it is
+                * inside.  The other cells beyond it, such as the ends of a
+                * column along an edge parallel to this direction, are
+                * outside because of other directions.
+                */
                bool lower_side = false;
                bool upper_side = false;
-               for (typename BoxList<DIM>::Iterator bl(physical_list); bl; bl++) {
-                  if (bl().lower()(nd) < box.lower(nd)) {
-                     lower_side = true;
-                  }
-                  if (bl().upper()(nd) > box.upper(nd)) {
-                     upper_side = true;
-                  }
-                  if (lower_side && upper_side) {
-                     break;
+               for (typename BoxList<DIM>::Iterator bl(physical_list);
+                    bl && !(lower_side && upper_side); bl++) {
+                  for (int side = 0; side < 2; side++) {
+                     const int beyond = (side == 0) ? box.lower(nd) - 1
+                                                    : box.upper(nd) + 1;
+                     if (bl().lower(nd) > beyond || bl().upper(nd) < beyond) {
+                        continue;
+                     }
+                     Box<DIM> moved(bl());
+                     moved.lower(nd) = moved.upper(nd) =
+                        (side == 0) ? box.lower(nd) : box.upper(nd);
+                     BoxList<DIM> inside(moved);
+                     inside.intersectBoxes(image_domain);
+                     if (!inside.isEmpty()) {
+                        (side == 0 ? lower_side : upper_side) = true;
+                     }
                   }
                }
 
