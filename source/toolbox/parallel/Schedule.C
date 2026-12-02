@@ -24,27 +24,21 @@ typedef List< Pointer< Transaction > >::Iterator ITERATOR;
 /*
 *************************************************************************
 *									*
-* Initialize the communication schedule and allocate the data arrays.	*
+* Initialize an empty communication schedule.  The messages for each	*
+* processor are added with the transactions.				*
 *									*
 *************************************************************************
 */
 
 Schedule::Schedule()
 {
-   d_nnodes = SAMRAI_MPI::getNodes();
-
-   d_incoming.resizeArray(d_nnodes);
-   d_outgoing.resizeArray(d_nnodes);
-
-   d_send_set.resizeArray(d_nnodes);
-   d_recv_set.resizeArray(d_nnodes);
 }
 
 /*
 *************************************************************************
 *									*
-* All of the data arrays are automatically deallocated.  Note that the	*
-* destructor should not be called during a communication phase.		*
+* The messages for each processor are deallocated automatically.	*
+* The destructor should not be called during a communication phase.	*
 *									*
 *************************************************************************
 */
@@ -74,9 +68,9 @@ void Schedule::addTransaction(
       d_local_set.addItem(transaction);
    } else {
       if (my_id == dst_id) {
-         d_recv_set[src_id].addItem(transaction);
+         d_messages[src_id].d_recv_set.addItem(transaction);
       } else if (my_id == src_id) {
-         d_send_set[dst_id].addItem(transaction);
+         d_messages[dst_id].d_send_set.addItem(transaction);
       }
    }
 }
@@ -102,9 +96,9 @@ void Schedule::appendTransaction(
       d_local_set.appendItem(transaction);
    } else {
       if (my_id == dst_id) {
-         d_recv_set[src_id].appendItem(transaction);
+         d_messages[src_id].d_recv_set.appendItem(transaction);
       } else if (my_id == src_id) {
-         d_send_set[dst_id].appendItem(transaction);
+         d_messages[dst_id].d_send_set.appendItem(transaction);
       }
    }
 }
@@ -162,14 +156,16 @@ void Schedule::finalizeCommunication()
 #ifdef HAVE_MPI
    std::vector<MPI_Request> requests;
    // Wait for both sends and recvs to complete
-   for (int p = 0; p < d_nnodes; p++) {
-      if (d_incoming[p].d_stream_in_use) {
-         requests.push_back(d_incoming[p].d_request_id);
-         d_incoming[p].d_request_id = MPI_REQUEST_NULL;
+   for (auto& proc : d_messages) {
+      ScheduleMessageStream& incoming = proc.second.d_incoming;
+      ScheduleMessageStream& outgoing = proc.second.d_outgoing;
+      if (incoming.d_stream_in_use) {
+         requests.push_back(incoming.d_request_id);
+         incoming.d_request_id = MPI_REQUEST_NULL;
       }
-      if (d_outgoing[p].d_stream_in_use) {
-         requests.push_back(d_outgoing[p].d_request_id);
-         d_outgoing[p].d_request_id = MPI_REQUEST_NULL;
+      if (outgoing.d_stream_in_use) {
+         requests.push_back(outgoing.d_request_id);
+         outgoing.d_request_id = MPI_REQUEST_NULL;
       }
    }
 
@@ -189,7 +185,7 @@ void Schedule::finalizeCommunication()
 /*
 *************************************************************************
 *									*
-* Calculate the number of bytes to send to every other processor.	*
+* Calculate the number of bytes to send to each processor.		*
 *									*
 *************************************************************************
 */
@@ -197,27 +193,28 @@ void Schedule::finalizeCommunication()
 void Schedule::calculateSendSizes()
 {
    SAMRAI_SETUP_TIMER_AND_SCOPE("tbox::Schedule::calculateSendSizes()");
-   for (int p = 0; p < d_nnodes; p++) {
+   for (auto& proc : d_messages) {
+      ScheduleMessageStream& outgoing = proc.second.d_outgoing;
       int bytes = 0;
-      d_outgoing[p].d_must_communicate_byte_size = false;
-      for (ITERATOR s(d_send_set[p]); s; s++) {
+      outgoing.d_must_communicate_byte_size = false;
+      for (ITERATOR s(proc.second.d_send_set); s; s++) {
          if (!s()->canEstimateIncomingMessageSize()) {
-            d_outgoing[p].d_must_communicate_byte_size = true;
+            outgoing.d_must_communicate_byte_size = true;
          }
          bytes += s()->computeOutgoingMessageSize();
       }
-      d_outgoing[p].d_bytes_in_stream = bytes;
+      outgoing.d_bytes_in_stream = bytes;
    }
 }
 
 /*
 *************************************************************************
 *									*
-* Estimate the number of bytes to be received from every other		*
-* processor.  If we cannot estimate the bytes from available local	*
-* information, then receive the number of bytes from the other		*
-* processor.  We need to be careful here since a global communication	*
-* may not work, since not all processors may need size information,	*
+* Estimate the number of bytes to be received from each processor.  If	*
+* we cannot estimate the bytes from available local information, then	*
+* receive the number of bytes from that processor.  We need to be	*
+* careful here since a global communication may not work, since not	*
+* all processors may need size information,				*
 * so not all processors may enter the global exchange.  Since each	*
 * processor will usually communicate with a small number of other	*
 * processors, local communication is also probably more efficient	*
@@ -245,11 +242,13 @@ void Schedule::calculateReceiveSizes()
    int ierr = 0;
    std::vector<MPI_Request> requests;
 #endif
-   for (int p = 0; p < d_nnodes; p++) {
+   for (auto& proc : d_messages) {
+      const int p = proc.first;
+      ScheduleMessageStream& incoming = proc.second.d_incoming;
       int bytes = 0;
       bool needs_bytes = false;
 
-      for (ITERATOR r(d_recv_set[p]); r && !needs_bytes; r++) {
+      for (ITERATOR r(proc.second.d_recv_set); r && !needs_bytes; r++) {
          if (!r()->canEstimateIncomingMessageSize()) {
             needs_bytes = true;
          }
@@ -257,23 +256,23 @@ void Schedule::calculateReceiveSizes()
       }
 
       if (!needs_bytes) {
-         d_incoming[p].d_must_communicate_byte_size = false;
-         d_incoming[p].d_bytes_in_stream            = bytes;
-         d_incoming[p].d_stream_in_use              = false;
+         incoming.d_must_communicate_byte_size = false;
+         incoming.d_bytes_in_stream            = bytes;
+         incoming.d_stream_in_use              = false;
       } else {
-         d_incoming[p].d_must_communicate_byte_size = true;
-         d_incoming[p].d_stream_in_use              = true;
+         incoming.d_must_communicate_byte_size = true;
+         incoming.d_stream_in_use              = true;
 #ifdef HAVE_MPI
          SAMRAI_MPI::updateIncomingStatistics(1, sizeof(int));
-         ierr = MPI_Irecv(&d_incoming[p].d_bytes_in_stream,
+         ierr = MPI_Irecv(&incoming.d_bytes_in_stream,
                           1,
                           MPI_INT,
                           p,
                           SCHEDULE_SIZE_TAG,
                           SAMRAI_MPI::getCommunicator(),
-                          &d_incoming[p].d_request_id);
+                          &incoming.d_request_id);
          TBOX_ASSERT(ierr == 0);
-         requests.push_back(d_incoming[p].d_request_id);
+         requests.push_back(incoming.d_request_id);
 #endif
       }
    }
@@ -283,19 +282,21 @@ void Schedule::calculateReceiveSizes()
     * is needed
     */
 
-   for (int q = 0; q < d_nnodes; q++) {
-      if (d_outgoing[q].d_must_communicate_byte_size) {
+   for (auto& proc : d_messages) {
+      const int q = proc.first;
+      ScheduleMessageStream& outgoing = proc.second.d_outgoing;
+      if (outgoing.d_must_communicate_byte_size) {
 #ifdef HAVE_MPI
          SAMRAI_MPI::updateOutgoingStatistics(1, sizeof(int));
-         ierr = MPI_Isend(&d_outgoing[q].d_bytes_in_stream,
+         ierr = MPI_Isend(&outgoing.d_bytes_in_stream,
                           1,
                           MPI_INT,
                           q,
                           SCHEDULE_SIZE_TAG,
                           SAMRAI_MPI::getCommunicator(),
-                          &d_outgoing[q].d_request_id);
+                          &outgoing.d_request_id);
          TBOX_ASSERT(ierr == 0);
-         requests.push_back(d_outgoing[q].d_request_id);
+         requests.push_back(outgoing.d_request_id);
 #endif
       }
    }
@@ -307,13 +308,9 @@ void Schedule::calculateReceiveSizes()
    TBOX_ASSERT(ierr == 0);
 #endif
 
-   for (int w = 0; w < d_nnodes; w++) {
-      if (d_incoming[w].d_stream_in_use) {
-         d_incoming[w].d_stream_in_use = false;
-      }
-      if (d_outgoing[w].d_stream_in_use) {
-         d_outgoing[w].d_stream_in_use = false;
-      }
+   for (auto& proc : d_messages) {
+      proc.second.d_incoming.d_stream_in_use = false;
+      proc.second.d_outgoing.d_stream_in_use = false;
    }
 }
 
@@ -328,22 +325,24 @@ void Schedule::calculateReceiveSizes()
 void Schedule::postMessageReceives()
 {
    SAMRAI_SETUP_TIMER_AND_SCOPE("tbox::Schedule::postMessageReceives()");
-   for (int p = 0; p < d_nnodes; p++) {
-      const int bytes = d_incoming[p].d_bytes_in_stream;
+   for (auto& proc : d_messages) {
+      const int p = proc.first;
+      ScheduleMessageStream& incoming = proc.second.d_incoming;
+      const int bytes = incoming.d_bytes_in_stream;
       if (bytes == 0) {
-         d_incoming[p].d_stream_in_use = false;
+         incoming.d_stream_in_use = false;
       } else {
-         d_incoming[p].d_stream_in_use = true;
-         d_incoming[p].d_stream = MessageStream(bytes, MessageStream::Read);
+         incoming.d_stream_in_use = true;
+         incoming.d_stream = MessageStream(bytes, MessageStream::Read);
 #ifdef HAVE_MPI
          SAMRAI_MPI::updateIncomingStatistics(1, bytes);
-         int ierr = MPI_Irecv(d_incoming[p].d_stream.getBufferStart(),
+         int ierr = MPI_Irecv(incoming.d_stream.getBufferStart(),
                               bytes,
                               MPI_BYTE,
                               p,
                               SCHEDULE_DATA_TAG,
                               SAMRAI_MPI::getCommunicator(),
-                              &d_incoming[p].d_request_id);
+                              &incoming.d_request_id);
          TBOX_ASSERT(ierr == 0);
 #endif
       }
@@ -362,25 +361,27 @@ void Schedule::postMessageReceives()
 void Schedule::sendMessages()
 {
    SAMRAI_SETUP_TIMER_AND_SCOPE("tbox::Schedule::sendMessages()");
-   for (int p = 0; p < d_nnodes; p++) {
-      const int bytes = d_outgoing[p].d_bytes_in_stream;
+   for (auto& proc : d_messages) {
+      const int p = proc.first;
+      ScheduleMessageStream& outgoing = proc.second.d_outgoing;
+      const int bytes = outgoing.d_bytes_in_stream;
       if (bytes == 0) {
-         d_outgoing[p].d_stream_in_use = false;
+         outgoing.d_stream_in_use = false;
       } else {
-         d_outgoing[p].d_stream_in_use = true;
-         d_outgoing[p].d_stream = MessageStream(bytes, MessageStream::Write);
-         for (ITERATOR pack(d_send_set[p]); pack; pack++) {
-            pack()->packStream(d_outgoing[p].d_stream);
+         outgoing.d_stream_in_use = true;
+         outgoing.d_stream = MessageStream(bytes, MessageStream::Write);
+         for (ITERATOR pack(proc.second.d_send_set); pack; pack++) {
+            pack()->packStream(outgoing.d_stream);
          }
 #ifdef HAVE_MPI
          SAMRAI_MPI::updateOutgoingStatistics(1, bytes);
-         int ierr = MPI_Isend(d_outgoing[p].d_stream.getBufferStart(),
-                              d_outgoing[p].d_stream.getCurrentSize(),
+         int ierr = MPI_Isend(outgoing.d_stream.getBufferStart(),
+                              outgoing.d_stream.getCurrentSize(),
                               MPI_BYTE,
                               p,
                               SCHEDULE_DATA_TAG,
                               SAMRAI_MPI::getCommunicator(),
-                              &d_outgoing[p].d_request_id);
+                              &outgoing.d_request_id);
          TBOX_ASSERT(ierr == 0);
 #endif
       }
@@ -415,14 +416,15 @@ void Schedule::performLocalCopies()
 void Schedule::processIncomingMessages()
 {
    SAMRAI_SETUP_TIMER_AND_SCOPE("tbox::Schedule::processIncomingMessages()");
-   for (int p = 0; p < d_nnodes; p++) {
-      if (d_incoming[p].d_stream_in_use) {
-         for (ITERATOR recv(d_recv_set[p]); recv; recv++) {
-            recv()->unpackStream(d_incoming[p].d_stream);
+   for (auto& proc : d_messages) {
+      ScheduleMessageStream& incoming = proc.second.d_incoming;
+      if (incoming.d_stream_in_use) {
+         for (ITERATOR recv(proc.second.d_recv_set); recv; recv++) {
+            recv()->unpackStream(incoming.d_stream);
          }
 
-         d_incoming[p].d_stream_in_use = false;
-         d_incoming[p].d_stream = {};
+         incoming.d_stream_in_use = false;
+         incoming.d_stream = {};
       }
    }
 }
@@ -438,10 +440,11 @@ void Schedule::processIncomingMessages()
 void Schedule::deallocateSendBuffers()
 {
    SAMRAI_SETUP_TIMER_AND_SCOPE("tbox::Schedule::deallocateSendBuffers()");
-   for (int p = 0; p < d_nnodes; p++) {
-      if (d_outgoing[p].d_stream_in_use) {
-         d_outgoing[p].d_stream_in_use = false;
-         d_outgoing[p].d_stream = {};
+   for (auto& proc : d_messages) {
+      ScheduleMessageStream& outgoing = proc.second.d_outgoing;
+      if (outgoing.d_stream_in_use) {
+         outgoing.d_stream_in_use = false;
+         outgoing.d_stream = {};
       }
    }
 }
@@ -459,33 +462,36 @@ void Schedule::printClassData(std::ostream& stream) const
    stream << "Schedule::printClassData()" << std::endl;
    stream << "-------------------------------" << std::endl;
 
-   stream << "Number of nodes: " << d_nnodes << std::endl;
+   stream << "Number of processors with messages: " << d_messages.size() << std::endl;
 
-   for (int s = 0; s < d_nnodes; s++) {
+   for (const auto& proc : d_messages) {
+      const int s = proc.first;
+      const ScheduleMessageStream& incoming = proc.second.d_incoming;
+      const ScheduleMessageStream& outgoing = proc.second.d_outgoing;
       stream << "Incoming Message Stream: " << s << std::endl;
-      stream << "   bytes in stream: " << d_incoming[s].d_bytes_in_stream
+      stream << "   bytes in stream: " << incoming.d_bytes_in_stream
               << std::endl;
       stream << "   must communicate bytes size: "
-              << d_incoming[s].d_must_communicate_byte_size << std::endl;
-      stream << "   stream in use: " << d_incoming[s].d_stream_in_use << std::endl;
+              << incoming.d_must_communicate_byte_size << std::endl;
+      stream << "   stream in use: " << incoming.d_stream_in_use << std::endl;
       stream << "Outgoing Message Stream: " << s << std::endl;
-      stream << "   bytes in stream: " << d_outgoing[s].d_bytes_in_stream
+      stream << "   bytes in stream: " << outgoing.d_bytes_in_stream
               << std::endl;
       stream << "   must communicate bytes size: "
-              << d_outgoing[s].d_must_communicate_byte_size << std::endl;
-      stream << "   stream in use: " << d_outgoing[s].d_stream_in_use << std::endl;
+              << outgoing.d_must_communicate_byte_size << std::endl;
+      stream << "   stream in use: " << outgoing.d_stream_in_use << std::endl;
    }
 
-   for (int ss = 0; ss < d_nnodes; ss++) {
-      stream << "Send Set: " << ss << std::endl;
-      for (ITERATOR send(d_send_set[ss]); send; send++) {
+   for (const auto& proc : d_messages) {
+      stream << "Send Set: " << proc.first << std::endl;
+      for (ITERATOR send(proc.second.d_send_set); send; send++) {
          send()->printClassData(stream);
       }
    }
 
-   for (int rs = 0; rs < d_nnodes; rs++) {
-      stream << "Receive Set: " << rs << std::endl;
-      for (ITERATOR recv(d_recv_set[rs]); recv; recv++) {
+   for (const auto& proc : d_messages) {
+      stream << "Receive Set: " << proc.first << std::endl;
+      for (ITERATOR recv(proc.second.d_recv_set); recv; recv++) {
          recv()->printClassData(stream);
       }
    }
