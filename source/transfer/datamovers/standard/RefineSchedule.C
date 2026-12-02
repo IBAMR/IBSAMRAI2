@@ -496,11 +496,17 @@ template<int DIM> void RefineSchedule<DIM>::reset(
          if ((iri < d_omits_copies_within_patches.getSize()) &&
              d_omits_copies_within_patches[iri] &&
              (l().d_src != l().d_scratch)) {
+            tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+               d_dst_level->getPatchDescriptor();
             TBOX_ERROR("RefineSchedule<DIM>::reset\n"
                        << "The schedule does not copy data from a patch to"
                        << " itself for an item whose\n"
                        << "source and scratch data are the same, so they"
                        << " must stay the same.\n"
+                       << "The reset item has `Source' patch data "
+                       << descriptor->mapIndexToName(l().d_src)
+                       << " and `Scratch' patch data "
+                       << descriptor->mapIndexToName(l().d_scratch) << ".\n"
                        << "Create a new schedule instead." << std::endl);
          }
       }
