@@ -83,6 +83,7 @@ void MessageStream::packArrayData(const pdat::ArrayData<DIM,TYPE>& arraydata,
 {
    int n_items = arraydata.getDepth() * dest_box.size();
    int n_bytes = abstract_stream_sizeof<TYPE>(n_items);
+   alignCursor(static_cast<int>(alignof(TYPE)));
    TYPE* dst_buffer = static_cast<TYPE*>(getPointerAndAdvanceCursor(n_bytes));
    memset(reinterpret_cast<char*>(dst_buffer + n_items), 0,
           n_bytes - n_items * sizeof(TYPE));
@@ -111,6 +112,7 @@ void MessageStream::unpackArrayData(pdat::ArrayData<DIM,TYPE>& arraydata,
 {
    int n_items = arraydata.getDepth() * dest_box.size();
    int n_bytes = abstract_stream_sizeof<TYPE>(n_items);
+   alignCursor(static_cast<int>(alignof(TYPE)));
    TYPE* src_buffer = static_cast<TYPE*>(getPointerAndAdvanceCursor(n_bytes));
    pdat::CopyOperation<TYPE> copyop;
    if (dest_box == arraydata.getBox())
@@ -136,6 +138,7 @@ void MessageStream::unpackAndSumArrayData(pdat::ArrayData<DIM,TYPE>& arraydata,
 {
    int n_items = arraydata.getDepth() * dest_box.size();
    int n_bytes = abstract_stream_sizeof<TYPE>(n_items);
+   alignCursor(static_cast<int>(alignof(TYPE)));
    TYPE* src_buffer = static_cast<TYPE*>(getPointerAndAdvanceCursor(n_bytes));
    pdat::SumOperation<TYPE> sumop;
    if (dest_box == arraydata.getBox())

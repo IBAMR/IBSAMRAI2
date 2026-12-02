@@ -118,6 +118,14 @@ void MessageStream::printClassData(std::ostream& os) const
 *************************************************************************
 */
 
+void MessageStream::alignCursor(const int alignment)
+{
+   const int pad = (alignment - d_buffer_index % alignment) % alignment;
+   if (pad > 0) {
+      memset(getPointerAndAdvanceCursor(pad), 0, pad);
+   }
+}
+
 void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
 {
    void *ptr = d_buffer.getPointer(d_buffer_index);
