@@ -4238,7 +4238,7 @@ then :
   { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 else case e in #(
-  e) as_fn_error $? "IBSAMRAI2 requires a C++17 compiler." "$LINENO" 5 ;;
+  e) as_fn_error $? "$CXX $CXXFLAGS does not compile C++17.  IBSAMRAI2 requires C++17; remove any -std flag older than c++17 from CXXFLAGS." "$LINENO" 5 ;;
 esac
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext ;;

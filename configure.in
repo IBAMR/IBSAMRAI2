@@ -213,7 +213,7 @@ AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#if __cplusplus < 201703L
 #error C++17 is required
 #endif]], [[]])],
        [AC_MSG_RESULT([yes])],
-       [AC_MSG_ERROR([IBSAMRAI2 requires a C++17 compiler.])])])
+       [AC_MSG_ERROR([$CXX $CXXFLAGS does not compile C++17.  IBSAMRAI2 requires C++17; remove any -std flag older than c++17 from CXXFLAGS.])])])
 AC_LANG_POP([C++])
 
 dnl
