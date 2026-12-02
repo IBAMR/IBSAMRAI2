@@ -4194,7 +4194,7 @@ ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
 ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
 ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
 
-{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether $CXX compiles C++17 by default" >&5
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $CXX compiles C++17 by default" >&5
 printf %s "checking whether $CXX compiles C++17 by default... " >&6; }
 
 cat confdefs.h - <<_ACEOF >conftest.$ac_ext
@@ -4212,13 +4212,13 @@ main (void)
 _ACEOF
 if ac_fn_cxx_try_compile "$LINENO"
 then :
-  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf '%s\n' "yes" >&6; }
-else case e in #(
-  e) { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf '%s\n' "no" >&6; }
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
     CXX="$CXX -std=c++17"
-    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether $CXX compiles C++17" >&5
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $CXX compiles C++17" >&5
 printf %s "checking whether $CXX compiles C++17... " >&6; }
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
@@ -4235,14 +4235,12 @@ main (void)
 _ACEOF
 if ac_fn_cxx_try_compile "$LINENO"
 then :
-  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf '%s\n' "yes" >&6; }
-else case e in #(
-  e) as_fn_error $? "$CXX $CXXFLAGS does not compile C++17.  IBSAMRAI2 requires C++17; remove any -std flag older than c++17 from CXXFLAGS." "$LINENO" 5 ;;
-esac
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+else $as_nop
+  as_fn_error $? "$CXX $CXXFLAGS does not compile C++17.  IBSAMRAI2 requires C++17; remove any -std flag older than c++17 from CXXFLAGS." "$LINENO" 5
 fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext ;;
-esac
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
 ac_ext=c
@@ -5610,8 +5608,8 @@ ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
 ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
-  echo "configure:5550:" CC is $CC >&5
-  echo "configure:5551:" CPP is $CPP >&5
+  echo "configure:5611:" CC is $CC >&5
+  echo "configure:5612:" CPP is $CPP >&5
 
   CC_ID=unknown
   CC_VERSION=unknown
@@ -5620,7 +5618,7 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
   # Check if it is a Sun compiler.
   if test $CC_ID = unknown; then
-    echo "configure:5560:" checking if $CC is sunpro >&5
+    echo "configure:5621:" checking if $CC is sunpro >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __SUNPRO_C
@@ -5642,7 +5640,7 @@ rm -rf conftest*
 
   # Check if it is a Intel compiler.
   if test $CC_ID = unknown; then
-    echo "configure:5582:" checking if $CC is intel >&5
+    echo "configure:5643:" checking if $CC is intel >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 #ifdef __INTEL_COMPILER
@@ -5667,7 +5665,7 @@ rm -rf conftest*
 
   # Check if it is a GNU compiler.
   if test $CC_ID = unknown; then
-    echo "configure:5607:" checking if $CC is gnu >&5
+    echo "configure:5668:" checking if $CC is gnu >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 #ifdef __GNUC__
@@ -5689,7 +5687,7 @@ rm -rf conftest*
 
   # Check if it is a DEC compiler.
   if test $CC_ID = unknown; then
-    echo "configure:5629:" checking if $CC is dec >&5
+    echo "configure:5690:" checking if $CC is dec >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __DECC
@@ -5711,7 +5709,7 @@ rm -rf conftest*
 
   # Check if it is a KAI compiler.
   if test $CC_ID = unknown; then
-    echo "configure:5651:" checking if $CC is kai >&5
+    echo "configure:5712:" checking if $CC is kai >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __KCC
@@ -5733,7 +5731,7 @@ rm -rf conftest*
 
   # Check if it is a SGI compiler.
   if test $CC_ID = unknown; then
-    echo "configure:5673:" checking if $CC is sgi >&5
+    echo "configure:5734:" checking if $CC is sgi >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __sgi
@@ -5755,17 +5753,17 @@ rm -rf conftest*
 
   # Check if it is a IBM compiler.
   if test $CC_ID = unknown; then
-    echo "configure:5695:" checking if $CC is xlc >&5
+    echo "configure:5756:" checking if $CC is xlc >&5
     if echo "$host_os" | grep "aix" >/dev/null ; then
       # The wretched IBM shell does not eval correctly,
       # so we have to help it with a pre-eval eval statement.
       ac_cpp=`eval "echo $ac_cpp"`
       save_ac_cpp=$ac_cpp
-      echo "configure:5701:" ac_cpp is temporarily set to $ac_cpp >&5
+      echo "configure:5762:" ac_cpp is temporarily set to $ac_cpp >&5
     else
       save_ac_cpp=
     fi
-    echo "configure:5705:" ac_cpp is $ac_cpp >&5
+    echo "configure:5766:" ac_cpp is $ac_cpp >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 #ifdef __xlC__
@@ -5786,7 +5784,7 @@ fi
 rm -rf conftest*
 
     test "$save_ac_cpp" && ac_cpp=$save_ac_cpp
-    echo "configure:5726:" ac_cpp is restored to $ac_cpp >&5
+    echo "configure:5787:" ac_cpp is restored to $ac_cpp >&5
   fi
 
 
@@ -5806,7 +5804,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:5746:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:5807:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -5954,8 +5952,8 @@ ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
 ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
 ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
 
-  echo "configure:5894:" CXXP is $CXX >&5
-  echo "configure:5895:" CXXCPP is $CXXCPP >&5
+  echo "configure:5955:" CXXP is $CXX >&5
+  echo "configure:5956:" CXXCPP is $CXXCPP >&5
 
   CXX_ID=unknown
   CXX_VERSION=unknown
@@ -5964,7 +5962,7 @@ ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
 
   # Check if it is a Sun compiler.
   if test $CXX_ID = unknown; then
-    echo "configure:5904:" checking if $CXX is sunpro >&5
+    echo "configure:5965:" checking if $CXX is sunpro >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __SUNPRO_CC
@@ -5986,7 +5984,7 @@ rm -rf conftest*
 
   # Check if it is a Intel compiler.
   if test $CXX_ID = unknown; then
-    echo "configure:5926:" checking if $CXX is intel >&5
+    echo "configure:5987:" checking if $CXX is intel >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 #ifdef __INTEL_COMPILER
@@ -6011,7 +6009,7 @@ rm -rf conftest*
 
   # Check if it is a GNU compiler.
   if test $CXX_ID = unknown; then
-    echo "configure:5951:" checking if $CXX is gnu >&5
+    echo "configure:6012:" checking if $CXX is gnu >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 #ifdef __GNUC__
@@ -6036,7 +6034,7 @@ rm -rf conftest*
 
   # Check if it is a DEC compiler.
   if test $CXX_ID = unknown; then
-    echo "configure:5976:" checking if $CXX is dec >&5
+    echo "configure:6037:" checking if $CXX is dec >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __DECCXX
@@ -6058,7 +6056,7 @@ rm -rf conftest*
 
   # Check if it is a KAI compiler.
   if test $CXX_ID = unknown; then
-    echo "configure:5998:" checking if $CXX is kai >&5
+    echo "configure:6059:" checking if $CXX is kai >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __KCC
@@ -6080,7 +6078,7 @@ rm -rf conftest*
 
   # Check if it is a SGI compiler.
   if test $CXX_ID = unknown; then
-    echo "configure:6020:" checking if $CXX is sgi >&5
+    echo "configure:6081:" checking if $CXX is sgi >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 __sgi
@@ -6102,7 +6100,7 @@ rm -rf conftest*
 
   # Check if it is a IBM compiler.
   if test $CXX_ID = unknown; then
-    echo "configure:6042:" checking if $CXX is xlc >&5
+    echo "configure:6103:" checking if $CXX is xlc >&5
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 #ifdef __xlC__
@@ -6141,7 +6139,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:6081:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:6142:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -7337,7 +7335,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:7277:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:7338:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -7547,7 +7545,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:7487:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:7548:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -10202,7 +10200,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:10142:" "after appending F77LIBFLAGS to LIB_NAME: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:10203:" "after appending F77LIBFLAGS to LIB_NAME: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -12165,7 +12163,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:12105:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:12166:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -12221,7 +12219,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:12161:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:12222:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -12376,12 +12374,12 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:12316:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:12377:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
 
-echo "configure:12321:" begin stringize >&5
+echo "configure:12382:" begin stringize >&5
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for preprocessor stringizing operator" >&5
 printf %s "checking for preprocessor stringizing operator... " >&6; }
 if test ${ac_cv_c_stringize+y}
@@ -12412,7 +12410,7 @@ printf "%s\n" "#define HAVE_STRINGIZE 1" >>confdefs.h
 
 fi
 
-echo "configure:12352:" end stringize >&5
+echo "configure:12413:" end stringize >&5
 
 
 
@@ -12719,7 +12717,7 @@ fi
     if test -n "$btng_header_found"; then
       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $file is the header sought" >&5
 printf %s "checking whether $file is the header sought... " >&6; }
-      echo "configure:12659:" found header file $file >&5
+      echo "configure:12720:" found header file $file >&5
       CPPFLAGS="$CPPFLAGS_SAVE $CXX_OPTIONS"
       cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
@@ -12800,13 +12798,13 @@ printf "%s\n" "$as_me: WARNING: cannot find a working iostream header file.
 
 printf "%s\n" "#define IOSTREAM_IS_BROKEN 1" >>confdefs.h
 
-  echo "configure:12740:" header file iostream is broken >&5
+  echo "configure:12801:" header file iostream is broken >&5
 else
   unset iostream_header_is_broken
 
 printf "%s\n" "#define IOSTREAM_HEADER_FILE <$IOSTREAM_HEADER_FILE>" >>confdefs.h
 
-  echo "configure:12746:" header file iostream is ok >&5
+  echo "configure:12807:" header file iostream is ok >&5
 fi
 # End macro BTNG_TREAT_VARIABLE_HEADER_FILENAME
 
@@ -12854,7 +12852,7 @@ fi
     if test -n "$btng_header_found"; then
       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $file is the header sought" >&5
 printf %s "checking whether $file is the header sought... " >&6; }
-      echo "configure:12794:" found header file $file >&5
+      echo "configure:12855:" found header file $file >&5
       CPPFLAGS="$CPPFLAGS_SAVE $CXX_OPTIONS"
       cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
@@ -12932,13 +12930,13 @@ printf "%s\n" "$as_me: WARNING: cannot find a working iomanip header file.
 
 printf "%s\n" "#define IOMANIP_IS_BROKEN 1" >>confdefs.h
 
-  echo "configure:12872:" header file iomanip is broken >&5
+  echo "configure:12933:" header file iomanip is broken >&5
 else
   unset iomanip_header_is_broken
 
 printf "%s\n" "#define IOMANIP_HEADER_FILE <$IOMANIP_HEADER_FILE>" >>confdefs.h
 
-  echo "configure:12878:" header file iomanip is ok >&5
+  echo "configure:12939:" header file iomanip is ok >&5
 fi
 # End macro BTNG_TREAT_VARIABLE_HEADER_FILENAME
 
@@ -12986,7 +12984,7 @@ fi
     if test -n "$btng_header_found"; then
       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $file is the header sought" >&5
 printf %s "checking whether $file is the header sought... " >&6; }
-      echo "configure:12926:" found header file $file >&5
+      echo "configure:12987:" found header file $file >&5
       CPPFLAGS="$CPPFLAGS_SAVE $CXX_OPTIONS"
       cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
@@ -13067,13 +13065,13 @@ printf "%s\n" "$as_me: WARNING: cannot find a working iostream header file.
 
 printf "%s\n" "#define IOSTREAM_IS_BROKEN 1" >>confdefs.h
 
-  echo "configure:13007:" header file iostream is broken >&5
+  echo "configure:13068:" header file iostream is broken >&5
 else
   unset iostream_header_is_broken
 
 printf "%s\n" "#define IOSTREAM_HEADER_FILE <$IOSTREAM_HEADER_FILE>" >>confdefs.h
 
-  echo "configure:13013:" header file iostream is ok >&5
+  echo "configure:13074:" header file iostream is ok >&5
 fi
 # End macro BTNG_TREAT_VARIABLE_HEADER_FILENAME
 
@@ -13126,7 +13124,7 @@ fi
     if test -n "$btng_header_found"; then
       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $file is the header sought" >&5
 printf %s "checking whether $file is the header sought... " >&6; }
-      echo "configure:13066:" found header file $file >&5
+      echo "configure:13127:" found header file $file >&5
       CPPFLAGS="$CPPFLAGS_SAVE $CXX_OPTIONS"
       cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
@@ -13204,13 +13202,13 @@ printf "%s\n" "$as_me: WARNING: cannot find a working stl-sstream header file.
 
 printf "%s\n" "#define STL_SSTREAM_IS_BROKEN 1" >>confdefs.h
 
-  echo "configure:13144:" header file stl-sstream is broken >&5
+  echo "configure:13205:" header file stl-sstream is broken >&5
 else
   unset stl_sstream_header_is_broken
 
 printf "%s\n" "#define STL_SSTREAM_HEADER_FILE <$STL_SSTREAM_HEADER_FILE>" >>confdefs.h
 
-  echo "configure:13150:" header file stl-sstream is ok >&5
+  echo "configure:13211:" header file stl-sstream is ok >&5
 fi
 # End macro BTNG_TREAT_VARIABLE_HEADER_FILENAME
 
@@ -13756,7 +13754,7 @@ case "$with_dl_includes" in
       if test "${with_dl_includes}" = yes ; then
   as_fn_error $? "If you specify --with-dl-includes, you must give it the path as in --with-dl-includes=/installation/path" "$LINENO" 5
 fi
-echo "configure:13696:" environment dl_INCLUDES not defined >&5
+echo "configure:13757:" environment dl_INCLUDES not defined >&5
 
 
     fi
@@ -13827,7 +13825,7 @@ case "$with_dl_libs" in
       if test "${with_dl_libs}" = yes ; then
   as_fn_error $? "If you specify --with-dl-libs, you must give it the path as in --with-dl-libs=/installation/path" "$LINENO" 5
 fi
-echo "configure:13767:" environment dl_LIBS not defined >&5
+echo "configure:13828:" environment dl_LIBS not defined >&5
 
 
     fi
@@ -13951,7 +13949,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:13891:" "After finding dl flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:13952:" "After finding dl flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -13969,7 +13967,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:13909:" "Found dl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:13970:" "Found dl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -13987,7 +13985,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:13927:" "Did not find dl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:13988:" "Did not find dl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -13998,7 +13996,7 @@ fi
     unset btng_extra_libs
     unset btng_save_LIBS
   else
-    echo "configure:13938:" Not looking for dl because dl_LIBS is already set >&5
+    echo "configure:13999:" Not looking for dl because dl_LIBS is already set >&5
   fi
 fi
 # End macro BTNG_VAR_SET_DL
@@ -14433,7 +14431,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:14373:" "after using ac_f77_library_ldflags: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:14434:" "after using ac_f77_library_ldflags: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -14516,7 +14514,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:14456:" "before looking: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:14517:" "before looking: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -14559,7 +14557,7 @@ case "$with_nsl_includes" in
       if test "${with_nsl_includes}" = yes ; then
   as_fn_error $? "If you specify --with-nsl-includes, you must give it the path as in --with-nsl-includes=/installation/path" "$LINENO" 5
 fi
-echo "configure:14499:" environment nsl_INCLUDES not defined >&5
+echo "configure:14560:" environment nsl_INCLUDES not defined >&5
 
 
     fi
@@ -14630,7 +14628,7 @@ case "$with_nsl_libs" in
       if test "${with_nsl_libs}" = yes ; then
   as_fn_error $? "If you specify --with-nsl-libs, you must give it the path as in --with-nsl-libs=/installation/path" "$LINENO" 5
 fi
-echo "configure:14570:" environment nsl_LIBS not defined >&5
+echo "configure:14631:" environment nsl_LIBS not defined >&5
 
 
     fi
@@ -14753,7 +14751,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:14693:" "After finding nsl flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:14754:" "After finding nsl flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -14771,7 +14769,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:14711:" "Found nsl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:14772:" "Found nsl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -14789,7 +14787,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:14729:" "Did not find nsl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:14790:" "Did not find nsl library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -14800,7 +14798,7 @@ fi
     unset btng_extra_libs
     unset btng_save_LIBS
   else
-    echo "configure:14740:" Not looking for nsl because nsl_LIBS is already set >&5
+    echo "configure:14801:" Not looking for nsl because nsl_LIBS is already set >&5
   fi
 fi
 
@@ -14931,7 +14929,7 @@ case "$with_libz_includes" in
       if test "${with_libz_includes}" = yes ; then
   as_fn_error $? "If you specify --with-libz-includes, you must give it the path as in --with-libz-includes=/installation/path" "$LINENO" 5
 fi
-echo "configure:14871:" environment libz_INCLUDES not defined >&5
+echo "configure:14932:" environment libz_INCLUDES not defined >&5
 
 
     fi
@@ -15002,7 +15000,7 @@ case "$with_libz_libs" in
       if test "${with_libz_libs}" = yes ; then
   as_fn_error $? "If you specify --with-libz-libs, you must give it the path as in --with-libz-libs=/installation/path" "$LINENO" 5
 fi
-echo "configure:14942:" environment libz_LIBS not defined >&5
+echo "configure:15003:" environment libz_LIBS not defined >&5
 
 
     fi
@@ -15126,7 +15124,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15066:" "After finding libz flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15127:" "After finding libz flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15144,7 +15142,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15084:" "Found libz library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15145:" "Found libz library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15162,7 +15160,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15102:" "Did not find libz library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15163:" "Did not find libz library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15173,7 +15171,7 @@ fi
     unset btng_extra_libs
     unset btng_save_LIBS
   else
-    echo "configure:15113:" Not looking for libz because libz_LIBS is already set >&5
+    echo "configure:15174:" Not looking for libz because libz_LIBS is already set >&5
   fi
 fi
 # End macro BTNG_VAR_SET_LIBZ
@@ -15310,7 +15308,7 @@ case "$with_blaslapack_includes" in
       if test "${with_blaslapack_includes}" = yes ; then
   as_fn_error $? "If you specify --with-blaslapack-includes, you must give it the path as in --with-blaslapack-includes=/installation/path" "$LINENO" 5
 fi
-echo "configure:15250:" environment blaslapack_INCLUDES not defined >&5
+echo "configure:15311:" environment blaslapack_INCLUDES not defined >&5
 
 
     fi
@@ -15381,7 +15379,7 @@ case "$with_blaslapack_libs" in
       if test "${with_blaslapack_libs}" = yes ; then
   as_fn_error $? "If you specify --with-blaslapack-libs, you must give it the path as in --with-blaslapack-libs=/installation/path" "$LINENO" 5
 fi
-echo "configure:15321:" environment blaslapack_LIBS not defined >&5
+echo "configure:15382:" environment blaslapack_LIBS not defined >&5
 
 
     fi
@@ -15510,7 +15508,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15450:" "After finding blas flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15511:" "After finding blas flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15528,7 +15526,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15468:" "Found blas library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15529:" "Found blas library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15546,7 +15544,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15486:" "Did not find blas library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15547:" "Did not find blas library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15564,7 +15562,7 @@ fi
     unset btng_extra_libs
     unset btng_save_LIBS
   else
-    echo "configure:15504:" Not looking for blas because blas_LIBS is already set >&5
+    echo "configure:15565:" Not looking for blas because blas_LIBS is already set >&5
   fi
 fi
 
@@ -15658,7 +15656,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15598:" "After finding lapack flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15659:" "After finding lapack flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15676,7 +15674,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15616:" "Found lapack library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15677:" "Found lapack library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15694,7 +15692,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15634:" "Did not find lapack library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15695:" "Did not find lapack library flag: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15712,7 +15710,7 @@ fi
     unset btng_extra_libs
     unset btng_save_LIBS
   else
-    echo "configure:15652:" Not looking for lapack because lapack_LIBS is already set >&5
+    echo "configure:15713:" Not looking for lapack because lapack_LIBS is already set >&5
   fi
 fi
 
@@ -15761,7 +15759,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15701:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15762:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -15799,7 +15797,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:15739:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:15800:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -16835,7 +16833,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:16775:" "After successfully finding MPI using casc_find_mpi: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:16836:" "After successfully finding MPI using casc_find_mpi: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -16851,7 +16849,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:16791:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:16852:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17021,7 +17019,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:16961:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17022:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17132,7 +17130,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17072:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17133:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17236,7 +17234,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17176:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17237:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17255,7 +17253,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17195:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17256:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17308,7 +17306,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17248:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17309:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17322,7 +17320,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17262:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17323:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17361,7 +17359,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17301:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17362:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17459,7 +17457,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17399:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17460:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17587,7 +17585,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17527:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17588:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17631,7 +17629,7 @@ case "$with_petsc_arch" in
       if test "${with_petsc_arch}" = yes ; then
   as_fn_error $? "If you specify --with-petsc-arch, you must give it the path as in --with-petsc-arch=/installation/path" "$LINENO" 5
 fi
-echo "configure:17571:" environment PETSC_ARCH not defined >&5
+echo "configure:17632:" environment PETSC_ARCH not defined >&5
 
 
     fi
@@ -17711,7 +17709,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17651:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17712:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17854,7 +17852,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17794:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17855:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17920,7 +17918,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17860:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17921:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -17947,7 +17945,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:17887:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:17948:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18079,7 +18077,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18019:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18080:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18126,7 +18124,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18066:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18127:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18174,7 +18172,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18114:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18175:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18239,7 +18237,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18179:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18240:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18293,9 +18291,9 @@ then :
 
 printf "%s\n" "#define NAN_IS_BROKEN 1" >>confdefs.h
 
-echo "configure:18233:" "NAN is broken (not in float.h)" >&5
+echo "configure:18294:" "NAN is broken (not in float.h)" >&5
 else $as_nop
-  echo "configure:18235:" "NAN is ok (in float.h)" >&5
+  echo "configure:18296:" "NAN is ok (in float.h)" >&5
 
 fi
 rm -rf conftest*
@@ -18314,9 +18312,9 @@ then :
 
 printf "%s\n" "#define FLT_SNAN_IS_BROKEN 1" >>confdefs.h
 
-echo "configure:18254:" "FLT_NAN is broken (not in float.h)" >&5
+echo "configure:18315:" "FLT_NAN is broken (not in float.h)" >&5
 else $as_nop
-  echo "configure:18256:" "FLT_NAN is ok (in float.h)" >&5
+  echo "configure:18317:" "FLT_NAN is ok (in float.h)" >&5
 
 fi
 rm -rf conftest*
@@ -18335,9 +18333,9 @@ then :
 
 printf "%s\n" "#define DBL_SNAN_IS_BROKEN 1" >>confdefs.h
 
-echo "configure:18275:" "DBL_NAN is broken (not in float.h)" >&5
+echo "configure:18336:" "DBL_NAN is broken (not in float.h)" >&5
 else $as_nop
-  echo "configure:18277:" "DBL_NAN is ok (in float.h)" >&5
+  echo "configure:18338:" "DBL_NAN is ok (in float.h)" >&5
 
 fi
 rm -rf conftest*
@@ -18356,9 +18354,9 @@ then :
 
 printf "%s\n" "#define FLT_MAX_IS_BROKEN 1" >>confdefs.h
 
-echo "configure:18296:" "FLT_MAX is broken (not in float.h)" >&5
+echo "configure:18357:" "FLT_MAX is broken (not in float.h)" >&5
 else $as_nop
-  echo "configure:18298:" "FLT_MAX is ok (in float.h)" >&5
+  echo "configure:18359:" "FLT_MAX is ok (in float.h)" >&5
 
 fi
 rm -rf conftest*
@@ -18377,9 +18375,9 @@ then :
 
 printf "%s\n" "#define DBL_MAX_IS_BROKEN 1" >>confdefs.h
 
-echo "configure:18317:" "DBL_MAX is broken (not in float.h)" >&5
+echo "configure:18378:" "DBL_MAX is broken (not in float.h)" >&5
 else $as_nop
-  echo "configure:18319:" "DBL_MAX is ok (in float.h)" >&5
+  echo "configure:18380:" "DBL_MAX is ok (in float.h)" >&5
 
 fi
 rm -rf conftest*
@@ -18432,7 +18430,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18372:" "before adding rpath syntax: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18433:" "before adding rpath syntax: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18800,7 +18798,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18740:" "forming rpaths: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18801:" "forming rpaths: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18866,7 +18864,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18806:" "after adding rpath syntax: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18867:" "after adding rpath syntax: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18910,7 +18908,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18850:" "with-parallel-run-bin given: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18911:" "with-parallel-run-bin given: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18929,7 +18927,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18869:" "with-parallel-run-bin NOT given: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18930:" "with-parallel-run-bin NOT given: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18954,7 +18952,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18894:" "after setting PARALLEL_RUN_BIN: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18955:" "after setting PARALLEL_RUN_BIN: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -18986,7 +18984,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:18926:" "in support-serpa-run: $btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:18987:" "in support-serpa-run: $btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -19170,7 +19168,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:19110:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:19171:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
@@ -19184,7 +19182,7 @@ for btng_log_vars_index in $btng_log_vars ; do
   else
     btng_log_vars_value="unset";
   fi
-  echo "configure:19124:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
+  echo "configure:19185:" "$btng_log_vars_index is $btng_log_vars_value" >&5;
 done
 
 
