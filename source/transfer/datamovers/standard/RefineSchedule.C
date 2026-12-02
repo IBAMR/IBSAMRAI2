@@ -562,6 +562,7 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
    const int dst_npatches = d_dst_level->getNumberOfPatches();
    tbox::Array< xfer::FillBoxSet<DIM> > unfilled_boxes(dst_npatches);
 
+   d_unfilled_boxes_local_only = false;
    if ( !src_level.isNull() && !skip_generate_schedule ) {
 
       t_gen_comm_sched->start();
@@ -639,6 +640,24 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 	 }
       }
 
+   }
+
+   /*
+    * Every processor needs the unfilled boxes of every patch to build the
+    * same coarse level, and the BOX_TREE schedule generation computes them
+    * only for local patches.  The other generation methods, and no
+    * generation, leave every processor with them all.  Without a coarser
+    * level nothing is gathered, so only the processors that own unfilled
+    * boxes reach the error below; it aborts the job all the same.
+    */
+   if (d_unfilled_boxes_local_only && next_coarser_level >= 0) {
+      gatherUnfilledBoxes(unfilled_boxes);
+      need_to_fill = false;
+      for (int p = 0; p < dst_npatches; p++) {
+	 if (unfilled_boxes[p].getNumberOfBoxes() > 0) {
+	    need_to_fill = true;
+	 }
+      }
    }
 
    /*
@@ -842,6 +861,100 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 
    }
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Replace the unfilled boxes of the remote patches of the destination   *
+* level with those their owners computed.  Each processor sends the     *
+* number of destination patches, the number of words that follow, and, *
+* for each local patch with unfilled boxes, the patch number, the       *
+* number of boxes, and the boxes in order.  The patch count and the     *
+* patch numbers detect processors that construct different schedules.  *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void RefineSchedule<DIM>::gatherUnfilledBoxes(
+   tbox::Array< xfer::FillBoxSet<DIM> >& unfilled_boxes) const
+{
+   if (tbox::SAMRAI_MPI::getNodes() == 1) {
+      return;
+   }
+
+   const hier::ProcessorMapping& mapping = d_dst_level->getProcessorMapping();
+   const int npatches = unfilled_boxes.getSize();
+
+   std::vector<int> local(2);
+   local[0] = npatches;
+   for (int p = 0; p < npatches; p++) {
+      if (!mapping.isMappingLocal(p)) {
+#ifdef DEBUG_CHECK_ASSERTIONS
+	 TBOX_ASSERT(unfilled_boxes[p].getNumberOfBoxes() == 0);
+#endif
+	 continue;
+      }
+      const hier::BoxList<DIM>& boxes = unfilled_boxes[p].getBoxList();
+      if (boxes.getNumberOfItems() == 0) {
+	 continue;
+      }
+      local.push_back(p);
+      local.push_back(boxes.getNumberOfItems());
+      for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+	 for (int d = 0; d < DIM; d++) {
+	    local.push_back(b().lower(d));
+	 }
+	 for (int d = 0; d < DIM; d++) {
+	    local.push_back(b().upper(d));
+	 }
+      }
+   }
+   local[1] = static_cast<int>(local.size()) - 2;
+
+   const int local_size = static_cast<int>(local.size());
+   const int all_size = tbox::SAMRAI_MPI::sumReduction(local_size);
+   std::vector<int> all(all_size);
+   tbox::SAMRAI_MPI::allGather(&local[0], local_size, &all[0], all_size);
+
+   int i = 0;
+   while (i < all_size) {
+      if (all[i] != npatches || i + 2 + all[i + 1] > all_size) {
+	 TBOX_ERROR("RefineSchedule::gatherUnfilledBoxes():  processors "
+		    << "constructed different schedules.\n"
+		    << "Schedules that fill from coarser levels must be "
+		    << "constructed on every processor, in the same order."
+		    << std::endl);
+      }
+      const int end = i + 2 + all[i + 1];
+      i += 2;
+      while (i < end) {
+	 const int p = all[i++];
+	 const int nboxes = all[i++];
+	 if (p < 0 || p >= npatches || nboxes < 0 ||
+	     i + 2 * DIM * nboxes > end) {
+	    TBOX_ERROR("RefineSchedule::gatherUnfilledBoxes():  processors "
+		       << "constructed different schedules.\n"
+		       << "Schedules that fill from coarser levels must be "
+		       << "constructed on every processor, in the same order."
+		       << std::endl);
+	 }
+	 hier::BoxList<DIM> boxes;
+	 for (int k = 0; k < nboxes; k++) {
+	    hier::Box<DIM> box;
+	    for (int d = 0; d < DIM; d++) {
+	       box.lower(d) = all[i++];
+	    }
+	    for (int d = 0; d < DIM; d++) {
+	       box.upper(d) = all[i++];
+	    }
+	    boxes.appendItem(box);
+	 }
+	 if (!mapping.isMappingLocal(p)) {
+	    unfilled_boxes[p].resetFillBoxes(boxes);
+	 }
+      }
+   }
 }
 
 /*
@@ -1380,7 +1493,8 @@ template<int DIM> void RefineSchedule<DIM>::refineScratchData() const
 *                                                                       *
 * The resulting transactions will only fill the regions of intersection *
 * between the fill_boxes and destination level boxes.  The remaining    *
-* box regions are returned in unfilled_boxes.                           *
+* box regions are returned in unfilled_boxes; the BOX_TREE method sets  *
+* them only for local destination patches.                              *
 *                                                                       *
 * This main schedule generation routine which passes control to one     *
 * of the algorithmic variations below based on boolean parameters set   *
@@ -1636,7 +1750,15 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
 
    tbox::Pointer< hier::BoxTree<DIM> > box_tree = src_level->getBoxTree();
 
+   /*
+    * Only the unfilled boxes of local patches are computed here;
+    * finishScheduleConstruction() gathers those of the other patches.
+    */
+   d_unfilled_boxes_local_only = true;
    for (int dp = 0; dp < dst_npatches; dp++) {
+      if (!dst_mapping.isMappingLocal(dp)) {
+	 continue;
+      }
       unfilled_boxes[dp] = fill_boxes[dp];
       box_tree->removeIntersections(unfilled_boxes[dp].getBoxListToChange());
    }
