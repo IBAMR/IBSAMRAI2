@@ -166,21 +166,25 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
    BoxList<DIM> domain_interior(domain);
 
    /*
-    * The domain and its periodic images: a cell outside them is outside the
-    * physical domain.
+    * A patch can touch a regular boundary only at an edge or a node, with
+    * no regular face, only if the domain has more than one box and at
+    * least two directions are not periodic.  Only then is the search
+    * below needed, with the domain grown by the periodic shift: near the
+    * domain, a cell outside it is outside the domain and its periodic
+    * images, since a valid domain spans each periodic direction.
     */
-   BoxList<DIM> image_domain(domain);
+   int non_periodic_directions = 0;
    for (int d = 0; d < DIM; d++) {
-      if (periodic_shift(d) != 0) {
-         IntVector<DIM> shift(0);
-         shift(d) = periodic_shift(d);
-         BoxList<DIM> images;
-         for (typename BoxList<DIM>::Iterator b(image_domain); b; b++) {
-            images.appendItem(Box<DIM>::shift(b(), shift));
-            images.appendItem(Box<DIM>::shift(b(), -shift));
-         }
-         image_domain.catenateItems(images);
+      if (periodic_shift(d) == 0) {
+         non_periodic_directions++;
       }
+   }
+   const bool find_edge_contact =
+      domain.getNumberOfBoxes() > 1 && non_periodic_directions >= 2;
+   BoxList<DIM> image_domain;
+   if (find_edge_contact) {
+      image_domain = BoxList<DIM>(domain);
+      image_domain.grow(periodic_shift);
    }
 
    /*
@@ -249,14 +253,15 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
          }
 
          /*
-          * A patch that touches no physical face can still touch the
-          * physical boundary only at an edge or a corner, such as the
-          * concave corner of an L-shaped domain, also when it touches a
-          * periodic face.  Cells next to the patch outside the domain and
-          * its periodic images find it.  A patch that touches a physical
-          * face already gets every boundary box from getBoundaryBoxes().
+          * A patch that touches no regular boundary through a face can
+          * touch one only at an edge or a node, as at the concave corner of
+          * an L-shaped domain, whether or not it touches a periodic
+          * boundary.  Such a patch has cells in the layer around it that
+          * are outside the domain and its periodic images.  A patch that
+          * touches a regular boundary through a face already gets every
+          * boundary box from getBoundaryBoxes().
           */
-         if (!regular_bdry_located) {
+         if (!regular_bdry_located && find_edge_contact) {
             BoxList<DIM> physical_list(bdry_list);
             physical_list.removeIntersections(image_domain);
             for (int nd = 0; nd < DIM; nd++) {
