@@ -907,8 +907,8 @@ template<int DIM> double BalanceUtilities<DIM>::computeNonUniformWorkload(
 /*
 *************************************************************************
 *                                                                       *
-* Assign each box to a processor as binPack()'s scan does, but find the *
-* processor through an ordered set of (work, processor number) in       *
+* Assign each box to the processor that a scan of all processors would  *
+* choose, found through an ordered set of (work, processor number) in   *
 * O(log nproc) per box in the usual case.  d = avg_work - (work +       *
 * weight) does not increase with the work, so in that order the         *
 * processors where the box fits (d >= 0) come first.                    *
@@ -1052,32 +1052,12 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
     * Assign each box to the processor where it fits most tightly under the
     * average workload: the smallest d = avg_work - (work + weight) with
     * d >= 0, or, if it fits nowhere, the largest d; equal values of d go to
-    * the lowest processor number.  A scan of all processors costs O(nproc)
-    * per box.  For more than s_max_scanned_processors processors, an
-    * ordered set gives the same choice in O(log nproc) per box in the usual
-    * case; many work values that round to the same d make the walk longer.
-    * Below that the scan costs less.
+    * the lowest processor number.  An ordered set finds that processor in
+    * O(log nproc) per box in the usual case, where a scan of all processors
+    * costs O(nproc); many work values that round to the same d make the
+    * walk longer.
     */
-   if (nproc <= s_max_scanned_processors) {
-      for (int b = 0; b < nboxes; b++) {
-         const double weight = weights[b];
-
-         int proc = 0;
-         double diff = avg_work-(work[0]+weight);
-         for (int p = 1; p < nproc; p++) {
-            const double d = avg_work-(work[p]+weight);
-            if (((diff>0.0)&&(d>=0.0)&&(d<diff)) || ((diff<0.0)&&(d>diff))) {
-               diff = d;
-               proc = p;
-            }
-         }
-
-         work[proc] += weight;
-         mapping.setProcessorAssignment(b, proc);
-      }
-   } else {
-      privateBinPackWithOrderedSet(mapping, weights, work, avg_work);
-   }
+   privateBinPackWithOrderedSet(mapping, weights, work, avg_work);
 
    /*
     * Estimate load balance efficiency
