@@ -860,28 +860,33 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
          if (restrict_to_owned_data) {
             const hier::Box<DIM> src_region =
                hier::Box<DIM>::grow(src_box, s_constant_one_intvector);
-            if (d_uncovered_near_src.find(src_patch_id) ==
-                d_uncovered_near_src.end()) {
-               hier::BoxList<DIM>& uncovered =
-                  d_uncovered_near_src[src_patch_id];
-               uncovered.appendItem(src_region);
-               src_level->getBoxTree()->removeIntersections(uncovered);
+            const std::pair<
+               typename std::unordered_map< int, hier::BoxList<DIM> >::iterator,
+               bool >
+               uncovered_entry = d_uncovered_near_src.insert(
+                  std::make_pair(src_patch_id, hier::BoxList<DIM>()));
+            if (uncovered_entry.second) {
+               uncovered_entry.first->second.appendItem(src_region);
+               src_level->getBoxTree()->removeIntersections(
+                  uncovered_entry.first->second);
             }
             const hier::BoxList<DIM>& uncovered_near_src =
-               d_uncovered_near_src[src_patch_id];
+               uncovered_entry.first->second;
             const int owner_id =
                src_patch_id * num_equiv_classes + d_owner_class[nc];
             if (shift == s_constant_zero_intvector) {
                typedef tbox::Array< hier::BoxList<DIM> > BorderData;
-               typename std::unordered_map<int, BorderData>::iterator owned =
-                  d_owned_border_data.find(owner_id);
-               if (owned == d_owned_border_data.end()) {
+               const std::pair<
+                  typename std::unordered_map<int, BorderData>::iterator,
+                  bool > owned_entry = d_owned_border_data.insert(
+                     std::make_pair(owner_id, BorderData()));
+               const typename std::unordered_map<int, BorderData>::iterator
+                  owned = owned_entry.first;
+               if (owned_entry.second) {
                   hier::BoxList<DIM> src_boxes_nearby(src_region);
                   if (!uncovered_near_src.isEmpty()) {
                      src_boxes_nearby.removeIntersections(uncovered_near_src);
                   }
-                  owned = d_owned_border_data.insert(std::make_pair(
-                     owner_id, tbox::Array< hier::BoxList<DIM> >())).first;
                   dst_geometry->computeOwnedBorderData(
                      owned->second, src_boxes_nearby, src_box);
                }
