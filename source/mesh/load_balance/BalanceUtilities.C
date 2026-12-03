@@ -19,6 +19,10 @@
 #include "tbox/Utilities.h"
 #include "tbox/MathUtilities.h"
 
+#include <limits>
+#include <set>
+#include <utility>
+
 namespace SAMRAI {
     namespace mesh {
 
@@ -902,6 +906,106 @@ template<int DIM> double BalanceUtilities<DIM>::computeNonUniformWorkload(
 
 /*
 *************************************************************************
+*                                                                       *
+* Assign each box to the processor that a scan of all processors would  *
+* choose, found through an ordered set of (work, processor number) in   *
+* O(log nproc) per box in the usual case.  d = avg_work - (work +       *
+* weight) does not increase with the work, so in that order the         *
+* processors where the box fits (d >= 0) come first.                    *
+*                                                                       *
+*************************************************************************
+*/
+template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
+   hier::ProcessorMapping& mapping,
+   const tbox::Array<double>& weights,
+   tbox::Array<double>& work,
+   const double avg_work)
+{
+   const int nboxes = weights.getSize();
+   const int nproc = work.getSize();
+
+   std::set< std::pair<double,int> > procs;
+   for (int p = 0; p < nproc; p++) {
+      procs.insert(std::make_pair(work[p], p));
+   }
+
+   for (int b = 0; b < nboxes; b++) {
+      const double weight = weights[b];
+
+      // First processor, in order, where the box does not fit.
+      auto it =
+         procs.upper_bound(std::make_pair(avg_work - weight, nproc));
+      while (it != procs.end() && avg_work-(it->first+weight) >= 0.0) {
+         ++it;
+      }
+      while (it != procs.begin()) {
+         auto prev = it;
+         --prev;
+         if (avg_work-(prev->first+weight) >= 0.0) break;
+         it = prev;
+      }
+
+      int proc;
+      if (it != procs.begin()) {
+         // Largest fitting work; other work values can round to the same d.
+         auto last = it;
+         --last;
+         const double best = avg_work-(last->first+weight);
+         auto first =
+            procs.lower_bound(std::make_pair(last->first, -1));
+         proc = first->second;
+         while (first != procs.begin()) {
+            auto prev = first;
+            --prev;
+            if (avg_work-(prev->first+weight) != best) break;
+            first = procs.lower_bound(std::make_pair(prev->first, -1));
+            proc = tbox::MathUtilities<int>::Min(proc, first->second);
+         }
+      } else {
+         // Smallest work; other work values can round to the same d.
+         const double best = avg_work-(procs.begin()->first+weight);
+         proc = procs.begin()->second;
+         auto next =
+            procs.upper_bound(std::make_pair(procs.begin()->first, nproc));
+         while (next != procs.end() &&
+                avg_work-(next->first+weight) == best) {
+            proc = tbox::MathUtilities<int>::Min(proc, next->second);
+            next = procs.upper_bound(std::make_pair(next->first, nproc));
+         }
+      }
+
+      // Reuse the node: no allocation per box.
+#ifdef DEBUG_CHECK_ASSERTIONS
+      // The scan's choice, which the set must reproduce.
+      int scan_proc = 0;
+      double scan_diff = avg_work-(work[0]+weight);
+      for (int p = 1; p < nproc; p++) {
+         const double d = avg_work-(work[p]+weight);
+         if (((scan_diff>0.0)&&(d>=0.0)&&(d<scan_diff)) ||
+             ((scan_diff<0.0)&&(d>scan_diff))) {
+            scan_diff = d;
+            scan_proc = p;
+         }
+      }
+      TBOX_ASSERT(proc == scan_proc);
+#endif
+
+      auto node = procs.extract(std::make_pair(work[proc], proc));
+#ifdef DEBUG_CHECK_ASSERTIONS
+      TBOX_ASSERT(!node.empty());
+#endif
+      work[proc] += weight;
+      node.value() = std::make_pair(work[proc], proc);
+      procs.insert(std::move(node));
+      mapping.setProcessorAssignment(b, proc);
+   }
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(static_cast<int>(procs.size()) == nproc);
+#endif
+}
+
+/*
+*************************************************************************
 *									*
 * Construct a processor mapping using the collection of weights and	*
 * the number of processors.  The return value provides an estimate of	*
@@ -928,9 +1032,13 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
 
    double avg_work = 0.0;
    for (int w = 0; w < nboxes; w++) {
-#ifdef DEBUG_CHECK_ASSERTIONS
-      TBOX_ASSERT(weights[w] >= 0.0);
-#endif
+      // Also false for NaN.
+      if (!(weights[w] >= 0.0 &&
+            weights[w] <= std::numeric_limits<double>::max())) {
+         TBOX_ERROR("BalanceUtilities::binPack():  weight " << w << " is "
+                    << weights[w] << ".\n"
+                    << "Weights must be finite and nonnegative." << std::endl);
+      }
       avg_work += weights[w];
    }
    avg_work /= nproc;
@@ -941,24 +1049,15 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
    }
 
    /*
-    * Assign each box to the processor with the lowest workload
+    * Assign each box to the processor where it fits most tightly under the
+    * average workload: the smallest d = avg_work - (work + weight) with
+    * d >= 0, or, if it fits nowhere, the largest d; equal values of d go to
+    * the lowest processor number.  An ordered set finds that processor in
+    * O(log nproc) per box in the usual case, where a scan of all processors
+    * costs O(nproc); many work values that round to the same d make the
+    * walk longer.
     */
-   for (int b = 0; b < nboxes; b++) {
-      const double weight = weights[b];
-
-      int proc = 0;
-      double diff = avg_work-(work[0]+weight);
-      for (int p = 1; p < nproc; p++) {
-         const double d = avg_work-(work[p]+weight);
-         if (((diff>0.0)&&(d>=0.0)&&(d<diff)) || ((diff<0.0)&&(d>diff))) {
-            diff = d;
-            proc = p;
-         }
-      }
-
-      work[proc] += weight;
-      mapping.setProcessorAssignment(b, proc);
-   }
+   privateBinPackWithOrderedSet(mapping, weights, work, avg_work);
 
    /*
     * Estimate load balance efficiency

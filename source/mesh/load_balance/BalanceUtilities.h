@@ -278,6 +278,17 @@ template<int DIM> struct BalanceUtilities
       int workload_data_id = -1);
 
 private:
+   /*
+    * binPack()'s assignment: the choices of a scan of all processors, in
+    * O(log nproc) per box in the usual case.  work holds the starting
+    * workload of each processor and is updated.
+    */
+   static void privateBinPackWithOrderedSet(
+      hier::ProcessorMapping& mapping,
+      const tbox::Array<double>& weights,
+      tbox::Array<double>& work,
+      const double avg_work);
+
    static math::PatchCellDataNormOpsReal<DIM,double> s_norm_ops;
 
    static void privateHeapify(
