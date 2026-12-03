@@ -29,6 +29,7 @@
 #include "tbox/TimerManager.h"
 #include "tbox/Utilities.h"
 #include "tbox/MathUtilities.h"
+#include "tbox/SAMRAI_MPI.h"
 #include "RefinePatchStrategy.h"
 
 #include <utility>
@@ -575,6 +576,8 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
    d_coarse_priority_level_schedule = new tbox::Schedule();
    d_fine_priority_level_schedule = new tbox::Schedule();
 
+   findFillBoxesOutsideDomain(fill_boxes);
+
    /*
     * If the source level is not null, then generate a communication
     * schedule for moving data from source level to destination level.
@@ -588,6 +591,7 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
    const int dst_npatches = d_dst_level->getNumberOfPatches();
    tbox::Array< xfer::FillBoxSet<DIM> > unfilled_boxes(dst_npatches);
 
+   d_unfilled_boxes_local_only = false;
    if ( !src_level.isNull() && !skip_generate_schedule ) {
 
       t_gen_comm_sched->start();
@@ -665,6 +669,24 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 	 }
       }
 
+   }
+
+   /*
+    * Every processor needs the unfilled boxes of every patch to build the
+    * same coarse level, and the BOX_TREE schedule generation computes them
+    * only for local patches.  The other generation methods, and no
+    * generation, leave every processor with them all.  Without a coarser
+    * level nothing is gathered, so only the processors that own unfilled
+    * boxes reach the error below; it aborts the job all the same.
+    */
+   if (d_unfilled_boxes_local_only && next_coarser_level >= 0) {
+      gatherUnfilledBoxes(unfilled_boxes);
+      need_to_fill = false;
+      for (int p = 0; p < dst_npatches; p++) {
+	 if (unfilled_boxes[p].getNumberOfBoxes() > 0) {
+	    need_to_fill = true;
+	 }
+      }
    }
 
    /*
@@ -874,6 +896,100 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 }
 
 /*
+*************************************************************************
+*                                                                       *
+* Replace the unfilled boxes of the remote patches of the destination   *
+* level with those their owners computed.  Each processor sends the     *
+* number of destination patches, the number of words that follow, and, *
+* for each local patch with unfilled boxes, the patch number, the       *
+* number of boxes, and the boxes in order.  The patch count and the     *
+* patch numbers detect processors that construct different schedules.  *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void RefineSchedule<DIM>::gatherUnfilledBoxes(
+   tbox::Array< xfer::FillBoxSet<DIM> >& unfilled_boxes) const
+{
+   if (tbox::SAMRAI_MPI::getNodes() == 1) {
+      return;
+   }
+
+   const hier::ProcessorMapping& mapping = d_dst_level->getProcessorMapping();
+   const int npatches = unfilled_boxes.getSize();
+
+   std::vector<int> local(2);
+   local[0] = npatches;
+   for (int p = 0; p < npatches; p++) {
+      if (!mapping.isMappingLocal(p)) {
+#ifdef DEBUG_CHECK_ASSERTIONS
+	 TBOX_ASSERT(unfilled_boxes[p].getNumberOfBoxes() == 0);
+#endif
+	 continue;
+      }
+      const hier::BoxList<DIM>& boxes = unfilled_boxes[p].getBoxList();
+      if (boxes.getNumberOfItems() == 0) {
+	 continue;
+      }
+      local.push_back(p);
+      local.push_back(boxes.getNumberOfItems());
+      for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+	 for (int d = 0; d < DIM; d++) {
+	    local.push_back(b().lower(d));
+	 }
+	 for (int d = 0; d < DIM; d++) {
+	    local.push_back(b().upper(d));
+	 }
+      }
+   }
+   local[1] = static_cast<int>(local.size()) - 2;
+
+   const int local_size = static_cast<int>(local.size());
+   const int all_size = tbox::SAMRAI_MPI::sumReduction(local_size);
+   std::vector<int> all(all_size);
+   tbox::SAMRAI_MPI::allGather(&local[0], local_size, &all[0], all_size);
+
+   int i = 0;
+   while (i < all_size) {
+      if (all[i] != npatches || i + 2 + all[i + 1] > all_size) {
+	 TBOX_ERROR("RefineSchedule::gatherUnfilledBoxes():  processors "
+		    << "constructed different schedules.\n"
+		    << "Schedules that fill from coarser levels must be "
+		    << "constructed on every processor, in the same order."
+		    << std::endl);
+      }
+      const int end = i + 2 + all[i + 1];
+      i += 2;
+      while (i < end) {
+	 const int p = all[i++];
+	 const int nboxes = all[i++];
+	 if (p < 0 || p >= npatches || nboxes < 0 ||
+	     i + 2 * DIM * nboxes > end) {
+	    TBOX_ERROR("RefineSchedule::gatherUnfilledBoxes():  processors "
+		       << "constructed different schedules.\n"
+		       << "Schedules that fill from coarser levels must be "
+		       << "constructed on every processor, in the same order."
+		       << std::endl);
+	 }
+	 hier::BoxList<DIM> boxes;
+	 for (int k = 0; k < nboxes; k++) {
+	    hier::Box<DIM> box;
+	    for (int d = 0; d < DIM; d++) {
+	       box.lower(d) = all[i++];
+	    }
+	    for (int d = 0; d < DIM; d++) {
+	       box.upper(d) = all[i++];
+	    }
+	    boxes.appendItem(box);
+	 }
+	 if (!mapping.isMappingLocal(p)) {
+	    unfilled_boxes[p].resetFillBoxes(boxes);
+	 }
+      }
+   }
+}
+
+/*
 **************************************************************************
 *                                                                        *
 * Execute the stored communication schedule that moves data into the    *
@@ -901,6 +1017,10 @@ template<int DIM> void RefineSchedule<DIM>::fillData(
     * Set the refine items and time for all transactions.  These items will
     * be shared by all transaction objects in the communication schedule.
     */
+
+   if (do_physical_boundary_fill && (d_patches_outside_domain.getSize() > 0)) {
+      checkFillBoxesOutsideDomain();
+   }
 
    d_transaction_factory->setTransactionTime(fill_time);
    d_transaction_factory->setRefineItems(d_refine_items, d_number_refine_items);
@@ -1064,6 +1184,93 @@ template<int DIM> void RefineSchedule<DIM>::recursiveFill(
 *                                                                        *
 **************************************************************************
 */
+
+template<int DIM> void RefineSchedule<DIM>::findFillBoxesOutsideDomain(
+   const tbox::Array< xfer::FillBoxSet<DIM> >& fill_boxes)
+{
+   d_patches_outside_domain.resizeArray(0);
+   d_fill_boxes_outside_domain.resizeArray(0);
+   if (d_recursive_schedule || !d_refine_patch_strategy) {
+      return;
+   }
+   hier::BoxList<DIM> domain(d_dst_level->getPhysicalDomain());
+   domain.grow(d_periodic_shift);
+   tbox::List<int> patches;
+   tbox::List< hier::BoxList<DIM> > cells;
+   for (typename hier::PatchLevel<DIM>::Iterator p(d_dst_level); p; p++) {
+      hier::BoxList<DIM> outside(fill_boxes[p()].getBoxList());
+      outside.removeIntersections(domain);
+      if (!outside.isEmpty()) {
+         patches.appendItem(p());
+         cells.appendItem(outside);
+      }
+   }
+   d_patches_outside_domain.resizeArray(patches.getNumberOfItems());
+   d_fill_boxes_outside_domain.resizeArray(patches.getNumberOfItems());
+   typename tbox::List< hier::BoxList<DIM> >::Iterator c(cells);
+   int n = 0;
+   for (typename tbox::List<int>::Iterator p(patches); p; p++, c++, n++) {
+      d_patches_outside_domain[n] = p();
+      d_fill_boxes_outside_domain[n] = c();
+   }
+}
+
+/*
+**************************************************************************
+*                                                                        *
+* SAMRAI gives a patch boundary boxes only where it touches the physical *
+* boundary.  A patch whose ghost cells reach past a part of the boundary *
+* that it does not touch has none there, so neither the boundary         *
+* condition nor the schedule sets those cells.                           *
+*                                                                        *
+**************************************************************************
+*/
+
+template<int DIM> void RefineSchedule<DIM>::checkFillBoxesOutsideDomain()
+   const
+{
+   d_dst_level->setBoundaryBoxes();
+   for (int i = 0; i < d_patches_outside_domain.getSize(); i++) {
+      const int pn = d_patches_outside_domain[i];
+      hier::BoxList<DIM>& outside = d_fill_boxes_outside_domain[i];
+      tbox::Pointer< hier::Patch<DIM> > patch = d_dst_level->getPatch(pn);
+      tbox::Pointer< hier::PatchGeometry<DIM> > geometry =
+         patch->getPatchGeometry();
+      const hier::Box<DIM>& patch_box = patch->getBox();
+      const hier::Box<DIM> reach(outside.getBoundingBox());
+      hier::IntVector<DIM> width(0);
+      for (int d = 0; d < DIM; d++) {
+         width(d) = tbox::MathUtilities<int>::Max(
+            tbox::MathUtilities<int>::Max(
+               patch_box.lower(d) - reach.lower(d),
+               reach.upper(d) - patch_box.upper(d)), 0);
+      }
+      for (int codim = 1; codim <= DIM; codim++) {
+         const tbox::Array< hier::BoundaryBox<DIM> >& boundary_boxes =
+            geometry->getCodimensionBoundaries(codim);
+         for (int b = 0; b < boundary_boxes.getSize(); b++) {
+            outside.removeIntersections(geometry->getBoundaryFillBox(
+               boundary_boxes[b], patch_box, width));
+         }
+      }
+      if (!outside.isEmpty()) {
+         TBOX_ERROR("RefineSchedule<DIM>::fillData():  patch "
+                    << pn << " " << patch_box << " of level "
+                    << d_dst_level->getLevelNumber()
+                    << "\nhas ghost cells outside the physical domain "
+                    << "that no boundary box of the patch covers,\n"
+                    << "for example " << outside.getFirstItem() << ".  "
+                    << "A patch gets boundary boxes only where it touches "
+                    << "the\nboundary, so no boundary condition sets these "
+                    << "cells.  Change the patch boxes so\nthat each patch "
+                    << "either touches the boundary there or stays at "
+                    << "least its\nghost cell width away from it."
+                    << std::endl);
+      }
+   }
+   d_patches_outside_domain.resizeArray(0);
+   d_fill_boxes_outside_domain.resizeArray(0);
+}
 
 template<int DIM> void RefineSchedule<DIM>::fillPhysicalBoundaries(
    tbox::Pointer< hier::PatchLevel<DIM> > level,
@@ -1417,7 +1624,8 @@ template<int DIM> void RefineSchedule<DIM>::refineScratchData() const
 *                                                                       *
 * The resulting transactions will only fill the regions of intersection *
 * between the fill_boxes and destination level boxes.  The remaining    *
-* box regions are returned in unfilled_boxes.                           *
+* box regions are returned in unfilled_boxes; the BOX_TREE method sets  *
+* them only for local destination patches.                              *
 *                                                                       *
 * This main schedule generation routine which passes control to one     *
 * of the algorithmic variations below based on boolean parameters set   *
@@ -1683,7 +1891,15 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
 
    tbox::Pointer< hier::BoxTree<DIM> > box_tree = src_level->getBoxTree();
 
+   /*
+    * Only the unfilled boxes of local patches are computed here;
+    * finishScheduleConstruction() gathers those of the other patches.
+    */
+   d_unfilled_boxes_local_only = true;
    for (int dp = 0; dp < dst_npatches; dp++) {
+      if (!dst_mapping.isMappingLocal(dp)) {
+	 continue;
+      }
       unfilled_boxes[dp] = fill_boxes[dp];
       box_tree->removeIntersections(unfilled_boxes[dp].getBoxListToChange());
    }
@@ -1693,7 +1909,37 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
    hier::IntVector<DIM> dst_growth(max_gcw);
 
+   /*
+    * Find the pairs of remote destination and local source from the local
+    * sources.  The loop below adds their transactions in the order
+    * (destination, source) that a query for each destination gives.  A
+    * destination level outside the hierarchy, such as a temporary coarse
+    * level, has no tree to reuse, so its remote destinations are queried
+    * one by one instead.
+    */
+   const bool find_remote_pairs =
+      tbox::SAMRAI_MPI::getNodes() > 1 && dst_level->inHierarchy();
+   std::vector< std::pair<int,int> > remote_pairs;
+   if (find_remote_pairs) {
+      box_tree->findRemoteOverlapPairs(remote_pairs, *dst_level->getBoxTree(),
+				       dst_growth);
+   }
+   std::size_t next_pair = 0;
+
    for (int dp = 0; dp < dst_npatches; dp++) {
+
+      if (find_remote_pairs && !dst_mapping.isMappingLocal(dp)) {
+	 for ( ; next_pair < remote_pairs.size() &&
+		 remote_pairs[next_pair].first == dp; ++next_pair) {
+	    constructScheduleTransactions(fine_priority_schedule,
+					  coarse_priority_schedule,
+					  fill_boxes[dp].getBoxList(),
+					  dst_level, dp,
+					  src_level, remote_pairs[next_pair].second,
+					  use_time_interpolation);
+	 }
+	 continue;
+      }
 
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
@@ -1723,6 +1969,10 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
       } // loop over source patches
 
    } // loop over destination patches
+
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(next_pair == remote_pairs.size());
+#endif
 
    t_gen_sched_box_tree->stop();
 
@@ -2328,6 +2578,7 @@ RefineSchedule<DIM>::initializeDomainAndGhostInformation(
    d_max_scratch_gcw = getMaxScratchGhosts();
    d_max_stencil_gcw = getMaxStencilGhosts();
 
+   d_recursive_schedule = recursive_schedule;
    if (recursive_schedule) {
       d_boundary_fill_ghost_width = d_max_stencil_gcw;
       d_force_boundary_fill = (d_boundary_fill_ghost_width.max() > 0);

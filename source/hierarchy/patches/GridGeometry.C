@@ -96,6 +96,25 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
    }
 #endif
 
+   BoxList<DIM> domain_list(domain);
+   if (periodic_shift != IntVector<DIM>(0)) {
+      domain_list.grow(periodic_shift);
+   }
+   const BoxArray<DIM> grown_domain(domain_list);
+   const BoxTree<DIM> grown_domain_tree(grown_domain);
+#ifdef DEBUG_CHECK_ASSERTIONS
+   // Without a periodic shift the grown domain is the domain itself.
+   tbox::Pointer< BoxTree<DIM> > ungrown_domain_tree;
+   if (periodic_shift != IntVector<DIM>(0)) {
+      ungrown_domain_tree = new BoxTree<DIM>(domain);
+   }
+   const BoxTree<DIM>& domain_tree = ungrown_domain_tree.isNull() ?
+      grown_domain_tree : *ungrown_domain_tree;
+#endif
+
+   const IntVector<DIM> region_width(getBoundaryBoxRegionWidth(ghost_width));
+   tbox::Array<int> nearby;
+
    for (typename PatchLevel<DIM>::Iterator ip(&level); ip; ip++) {
       tbox::Pointer< Patch<DIM> > patch = level.getPatch(ip());
       const int n = DIM * ip();
@@ -113,20 +132,38 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
           * boundary boxes of the face type.
           */
 
-         getBoundaryBoxes(&boundaries[n], box, domain, ghost_width,
-                          periodic_shift);
+         Box<DIM> region(box);
+         region.grow(region_width);
+         grown_domain_tree.findOverlapIndices(nearby, region);
+         BoxList<DIM> nearby_domain_boxes;
+         for (int i = 0; i < nearby.getSize(); i++) {
+            nearby_domain_boxes.appendItem(grown_domain[nearby[i]]);
+         }
+
+         getBoundaryBoxesFromDomainList(&boundaries[n], box,
+                                        nearby_domain_boxes,
+                                        ghost_width, periodic_shift);
 
          for (int j = 0; j < DIM; j++) {
 
 #ifdef DEBUG_CHECK_ASSERTIONS
             for (int k = 0; k < boundaries[n+j].getSize(); k++) {
                TBOX_ASSERT(checkBoundaryBox(boundaries[n+j][k], *patch,
-                                       domain, num_per_dirs, ghost_width));
+                                       domain_tree, num_per_dirs,
+                                       ghost_width));
             }
 #endif
          }
       }
    }
+}
+
+template<int DIM> IntVector<DIM> GridGeometry<DIM>::getBoundaryBoxRegionWidth(
+   const IntVector<DIM>& ghost_width)
+{
+   IntVector<DIM> width(1);
+   width.max(ghost_width);
+   return width;
 }
 
 /*
@@ -611,6 +648,21 @@ template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
    const IntVector<DIM>& ghosts, 
    const IntVector<DIM> &periodic_shift) const
 {
+   BoxList<DIM> domain_list(domain_boxes);
+   if (periodic_shift != IntVector<DIM>(0)) {
+      domain_list.grow(periodic_shift);
+   }
+   getBoundaryBoxesFromDomainList(boundaries, box, domain_list, ghosts,
+                                  periodic_shift);
+}
+
+template<int DIM> void GridGeometry<DIM>::getBoundaryBoxesFromDomainList(
+   tbox::Array< BoundaryBox<DIM> >* boundaries,
+   const Box<DIM>& box,
+   const BoxList<DIM>& domain_list,
+   const IntVector<DIM>& ghosts,
+   const IntVector<DIM> &periodic_shift) const
+{
 
    const Index<DIM> ifirst = box.lower();
    const Index<DIM> ilast  = box.upper();
@@ -685,11 +737,6 @@ template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
                      border.upper(j) = ilast(j) + ghosts(j);
                      border.lower(j) = ifirst(j) - ghosts(j);
                   }
-               }
-
-               BoxList<DIM> domain_list(domain_boxes);
-               if (num_per_dirs != 0) {
-                  domain_list.grow(periodic_shift);
                }
 
                /*
@@ -1042,7 +1089,7 @@ template<int DIM> bool GridGeometry<DIM>::checkPeriodicValidity(
 template<int DIM> bool GridGeometry<DIM>::checkBoundaryBox(
    const BoundaryBox<DIM>& boundary_box,
    const Patch<DIM>& patch,
-   const BoxArray<DIM>& domain,
+   const BoxTree<DIM>& domain_tree,
    const int num_per_dirs,
    const IntVector<DIM> &max_data_ghost_width ) const
 {
@@ -1110,12 +1157,9 @@ template<int DIM> bool GridGeometry<DIM>::checkBoundaryBox(
    /*
     * check that the boundary box is outside the physical domain.
     */
-   BoxList<DIM> domain_list(domain);
-   BoxList<DIM> bbox_list(bbox);
-
-   domain_list.intersectBoxes(bbox_list);
-   
-   if (domain_list.getNumberOfItems()) {
+   tbox::Array<int> overlapping_domain_boxes;
+   domain_tree.findOverlapIndices(overlapping_domain_boxes, bbox);
+   if (overlapping_domain_boxes.getSize() > 0) {
       return_val = false;
    }
 

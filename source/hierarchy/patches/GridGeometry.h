@@ -20,6 +20,7 @@
 #include "BoundaryBox.h"
 #include "BoxArray.h"
 #include "BoxList.h"
+#include "BoxTree.h"
 #include "IntVector.h"
 #include "Patch.h"
 #include "PatchDescriptor.h"
@@ -303,6 +304,14 @@ public:
       bool do_all_patches = false) const;
 
    /*!
+    * @brief Return max(1, ghost_width): every boundary box of a patch lies
+    * in the patch box grown by this width, so domain boxes outside it do
+    * not change the patch's boundary boxes.
+    */
+   static IntVector<DIM> getBoundaryBoxRegionWidth(
+      const IntVector<DIM>& ghost_width);
+
+   /*!
     * @brief Compute boundary boxes for patch
     *
     * Decompose patch boundary region into pieces depending on spatial dim.
@@ -317,6 +326,23 @@ public:
       const IntVector<DIM> &periodic_shift) const;
 
 private:
+
+   /*!
+    * @brief Compute boundary boxes for patch from a prepared domain list
+    *
+    * Same as getBoundaryBoxes(), except that domain_list holds the domain
+    * boxes already grown by periodic_shift.  It may hold only the grown
+    * domain boxes that intersect box grown by
+    * getBoundaryBoxRegionWidth(ghosts).  boundaries points to the first of
+    * DIM consecutive arrays, which receive the boundary boxes of
+    * codimension 1 to DIM.
+    */
+   void getBoundaryBoxesFromDomainList(
+      tbox::Array< BoundaryBox<DIM> >* boundaries,
+      const Box<DIM>& box,
+      const BoxList<DIM>& domain_list,
+      const IntVector<DIM>& ghosts,
+      const IntVector<DIM>& periodic_shift) const;
 
    /*!
     * @brief Check that the domain is valid for periodic boundary conditions
@@ -334,7 +360,7 @@ private:
    bool checkBoundaryBox(
       const BoundaryBox<DIM>& boundary_box,
       const Patch<DIM>& patch,
-      const BoxArray<DIM>& domain,
+      const BoxTree<DIM>& domain_tree,
       const int num_per_dirs,
       const IntVector<DIM> &max_data_ghost_width ) const;
 
