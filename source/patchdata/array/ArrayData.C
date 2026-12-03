@@ -568,11 +568,11 @@ void ArrayData<DIM,TYPE>::sum(
 /*
 *************************************************************************
 *									*
-* Pack data into the message stream.  Both packing routines add one	*
-* level of copy into a temporary buffer to reduce the number of calls	*
-* to the abstract stream packing routines.  These work for the types	*
-* that abstract_stream_sizeof() is defined for: bool, char, dcomplex,	*
-* double, float, and int.						*
+* Pack data into the stream.  A tbox::MessageStream receives the values *
+* directly; other streams receive them through a temporary buffer,      *
+* which reduces the number of calls to the abstract stream routines.    *
+* These work for the types that abstract_stream_sizeof() is defined     *
+* for: bool, char, dcomplex, double, float, and int.                    *
 *									*
 *************************************************************************
 */
@@ -638,11 +638,11 @@ void ArrayData<DIM,TYPE>::packStream(
 /*
 *************************************************************************
 *									*
-* Unpack data from the message stream.  Both unpacking routines add one	*
-* level of copy into a temporary buffer to reduce the number of calls	*
-* to the abstract stream packing routines.  These work for the types	*
-* that abstract_stream_sizeof() is defined for: bool, char, dcomplex,	*
-* double, float, and int.						*
+* Unpack data from the stream.  A tbox::MessageStream provides the      *
+* values directly; other streams provide them through a temporary       *
+* buffer, which reduces the number of calls to the abstract stream      *
+* routines.  These work for the types that abstract_stream_sizeof() is  *
+* defined for: bool, char, dcomplex, double, float, and int.            *
 *									*
 *************************************************************************
 */
@@ -706,11 +706,12 @@ void ArrayData<DIM,TYPE>::unpackStream(
 /*
 *************************************************************************
 *									*
-* Unpack data from the message stream and add to this array data object.*
-* Both unpacking routines add one level of copy into a temporary buffer *
-* to reduce the number of calls	to the abstract stream packing routines.*
-* These definitions will only work for the standard built-in types of   *
-* bool, char, double, float, and int.					*
+* Unpack data from the stream and add it to this array data object.  A  *
+* tbox::MessageStream provides the values directly; other streams       *
+* provide them through a temporary buffer, which reduces the number of  *
+* calls to the abstract stream routines.  These work for the types that *
+* abstract_stream_sizeof() is defined for: bool, char, dcomplex,        *
+* double, float, and int.                                               *
 *									*
 *************************************************************************
 */
