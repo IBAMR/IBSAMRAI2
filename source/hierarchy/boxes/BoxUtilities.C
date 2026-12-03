@@ -1681,13 +1681,14 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
 
    box_list_array.resizeArray(nb);
 
-   // Only boxes j >= ib that overlap box ib can hold pieces inside it or
-   // lose pieces to it.  The tree finds no empty box, and empty boxes are
-   // never removed.
-   tbox::Array< BoxList<DIM> > pieces(nb);
+   // remaining_parts[j] holds the parts of box j that no box processed so
+   // far covers.  Processing box ib moves the parts that lie in ib to ib's
+   // list and removes ib from the remaining parts of the boxes that overlap
+   // it.  The tree never finds empty boxes, so each step adds them.
+   tbox::Array< BoxList<DIM> > remaining_parts(nb);
    std::vector<int> empty_boxes;
    for (int j = 0; j < nb; j++) {
-      pieces[j].appendItem(boxes[j]);
+      remaining_parts[j].appendItem(boxes[j]);
       if (boxes[j].empty()) {
          empty_boxes.push_back(j);
       }
@@ -1712,8 +1713,8 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
                  empty_boxes.begin(), empty_boxes.end(),
                  std::back_inserter(candidates));
       for (std::size_t c = 0; c < candidates.size(); c++) {
-         for (typename tbox::List<Box<DIM> >::Iterator l(pieces[candidates[c]]);
-              l; l++) {
+         for (typename tbox::List<Box<DIM> >::Iterator
+                 l(remaining_parts[candidates[c]]); l; l++) {
             if ((remove * l()) == l()) {
                box_list_array[ib].appendItem(l());
             }
@@ -1722,7 +1723,7 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
       box_list_array[ib].coalesceBoxes();
 
       for (std::size_t c = 0; c < overlapping.size(); c++) {
-         pieces[overlapping[c]].removeIntersections(remove);
+         remaining_parts[overlapping[c]].removeIntersections(remove);
       }
    }
 }
