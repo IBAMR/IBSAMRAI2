@@ -339,17 +339,19 @@ private:
       const IntVector<DIM> &max_data_ghost_width ) const;
 
    /*!
-    * @brief Find if a box is on a periodic boundary and compute its shifts.
+    * @brief Compute the periodic shifts of a box within ghost_width of a
+    * periodic boundary.
     *
-    * If box is located on a periodic boundary, all of its possible shifts
-    * will be computed and stored in shifts.  If box is not on a periodic
-    * boundary, shifts will be an empty list.
+    * If box lies within ghost_width of a periodic boundary, store in
+    * shifts one shift for each periodic face, edge, or corner of the
+    * domain within ghost_width of box; otherwise, leave shifts empty.
     */
    void computeShiftsForPatch(
       tbox::List< IntVector<DIM> >& shifts,
       const Box<DIM>& box,
       const BoxArray<DIM>& domain,
-      const IntVector<DIM>& periodic_shift) const;
+      const IntVector<DIM>& periodic_shift,
+      const IntVector<DIM>& ghost_width) const;
 
    /*!
     * Object name used for error reporting purposes.
