@@ -176,7 +176,6 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
       }
       local_regions = new BoxTree<DIM>(BoxArray<DIM>(regions));
    }
-   const BoxTree<DIM>* index = local_regions.getPointer();
    tbox::Array<int> found;
 
    /*
@@ -195,7 +194,8 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
 
    for (int p = 0; p < num_patches; p++) {
       const Box<DIM>& patch_box = level.getBoxForPatch(p);
-      if (intersectsRegions(patch_box, index, found)) {
+      if (all_patches_local ||
+          intersectsRegions(patch_box, *local_regions, found)) {
          adjusted_level_domain_list.appendItem(patch_box);
       }
    }
@@ -205,7 +205,8 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
               sh; sh++) {
             const Box<DIM> image(Box<DIM>::shift(level.getBoxForPatch(p),
                                                  sh()));
-            if (intersectsRegions(image, index, found)) {
+            if (all_patches_local ||
+                intersectsRegions(image, *local_regions, found)) {
                adjusted_level_domain_list.appendItem(image);
             }
          }
@@ -226,7 +227,8 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
 
          for (typename tbox::List< Box<DIM> >::Iterator b(boxes); b; b++) {
             const Box<DIM> grown(Box<DIM>::grow(b(), max_ghost_width));
-            if (!intersectsRegions(grown, index, found)) {
+            if (!all_patches_local &&
+                !intersectsRegions(grown, *local_regions, found)) {
                continue;
             }
             if (periodic_adjusted_phys_domain.isNull()) {
@@ -244,7 +246,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
                                    grown,
                                    *periodic_adjusted_phys_domain,
                                    *periodic_adjusted_phys_domain_tree,
-                                   index);
+                                   local_regions.getPointer());
          }
       }
 
@@ -311,13 +313,10 @@ template<int DIM> void CoarseFineBoundary<DIM>::setLocalPatches(
 
 template<int DIM> bool CoarseFineBoundary<DIM>::intersectsRegions(
    const Box<DIM>& box,
-   const BoxTree<DIM>* index,
+   const BoxTree<DIM>& regions,
    tbox::Array<int>& found)
 {
-   if (index == NULL) {
-      return true;
-   }
-   index->findOverlapIndices(found, box);
+   regions.findOverlapIndices(found, box);
    return found.getSize() > 0;
 }
 
@@ -330,7 +329,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::appendPartsNearRegions(
    const Box<DIM>& grown,
    const BoxArray<DIM>& domain,
    const BoxTree<DIM>& domain_tree,
-   const BoxTree<DIM>* index)
+   const BoxTree<DIM>* regions)
 {
    tbox::Array<int> found;
    domain_tree.findOverlapIndices(found, grown);
@@ -339,7 +338,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::appendPartsNearRegions(
       parts.removeIntersections(domain[found[i]]);
    }
    for (typename BoxList<DIM>::Iterator b(parts); b; b++) {
-      if (intersectsRegions(b(), index, found)) {
+      if (regions == NULL || intersectsRegions(b(), *regions, found)) {
          list.appendItem(b());
       }
    }

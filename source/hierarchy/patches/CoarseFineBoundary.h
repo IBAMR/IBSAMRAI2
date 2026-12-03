@@ -307,16 +307,17 @@ private:
    void setLocalPatches(const int block_number, const PatchLevel<DIM>& level);
 
    /*!
-    * @brief Return true if box intersects a box of index, or if index is
-    * NULL.  found is scratch space.
+    * @brief Return true if box intersects a box of regions; otherwise,
+    * return false.  found is scratch space.
     */
    static bool intersectsRegions(const Box<DIM>& box,
-                                 const BoxTree<DIM>* index,
+                                 const BoxTree<DIM>& regions,
                                  tbox::Array<int>& found);
 
    /*!
     * @brief Append to list the parts of grown that lie outside domain and
-    * intersect a box of index (every part when index is NULL), in the order
+    * intersect a box of regions (every part when regions is NULL, as it is
+    * when every patch of the level is local), in the order
     * BoxList::removeIntersections() gives them.  domain_tree is a tree of
     * domain.
     */
@@ -325,7 +326,7 @@ private:
       const Box<DIM>& grown,
       const BoxArray<DIM>& domain,
       const BoxTree<DIM>& domain_tree,
-      const BoxTree<DIM>* index);
+      const BoxTree<DIM>* regions);
 
    /*!
     * @brief Number of patches on the level for which coarse-fine
