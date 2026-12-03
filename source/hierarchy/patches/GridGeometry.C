@@ -647,7 +647,7 @@ template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
 }
 
 template<int DIM> void GridGeometry<DIM>::getBoundaryBoxesFromDomainList(
-   tbox::Array< BoundaryBox<DIM> > boundaries[DIM],
+   tbox::Array< BoundaryBox<DIM> >* boundaries,
    const Box<DIM>& box,
    const BoxList<DIM>& domain_list,
    const IntVector<DIM>& ghosts,

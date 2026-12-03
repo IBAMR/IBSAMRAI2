@@ -333,10 +333,12 @@ private:
     * Same as getBoundaryBoxes(), except that domain_list holds the domain
     * boxes already grown by periodic_shift.  It may hold only the grown
     * domain boxes that intersect box grown by
-    * getBoundaryBoxRegionWidth(ghosts).
+    * getBoundaryBoxRegionWidth(ghosts).  boundaries points to the first of
+    * DIM consecutive arrays, which receive the boundary boxes of
+    * codimension 1 to DIM.
     */
    void getBoundaryBoxesFromDomainList(
-      tbox::Array< BoundaryBox<DIM> > boundaries[DIM],
+      tbox::Array< BoundaryBox<DIM> >* boundaries,
       const Box<DIM>& box,
       const BoxList<DIM>& domain_list,
       const IntVector<DIM>& ghosts,
