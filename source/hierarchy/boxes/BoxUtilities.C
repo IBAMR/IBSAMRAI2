@@ -15,6 +15,11 @@
 
 #include <stdlib.h>
 
+#include <algorithm>
+#include <iterator>
+#include <vector>
+
+#include "BoxTree.h"
 #include "tbox/SAMRAI_MPI.h"
 #include "tbox/PIO.h"
 #include "tbox/Utilities.h"
@@ -1676,23 +1681,53 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
 
    box_list_array.resizeArray(nb);
 
-   // Copy boxes into a list to preserve the original box array.
-   BoxList<DIM> box_list(boxes);
+   // remaining_pieces[j] contains the pieces of box j outside every box
+   // processed so far.
+   tbox::Array< BoxList<DIM> > remaining_pieces(nb);
+   std::vector<int> empty_boxes;
+   for (int j = 0; j < nb; j++) {
+      remaining_pieces[j].appendItem(boxes[j]);
+      if (boxes[j].empty()) {
+         empty_boxes.push_back(j);
+      }
+   }
+   const BoxTree<DIM> tree(boxes);
 
-   // Remove portion of index space represented by array box from list.
-   // Keep unique pieces on box list.
+   tbox::Array<int> found;
+   std::vector<int> overlapping, candidates;
    for (int ib = 0; ib < nb; ib++) {
-      Box<DIM> remove = boxes[ib];
+      // Move the remaining pieces inside box ib to box_list_array[ib], then
+      // remove box ib from the boxes that overlap it.
+      const Box<DIM>& remove = boxes[ib];
 
-      for (typename tbox::List<Box<DIM> >::Iterator l(box_list); l; l++) {
-         Box<DIM> intersection = remove * l();
-         if (intersection == l()) {
-            box_list_array[ib].appendItem(l());
+      tree.findOverlapIndices(found, remove);
+      overlapping.clear();
+      // Nonempty boxes before ib have no remaining pieces.
+      for (int i = 0; i < found.getSize(); i++) {
+         if (found[i] >= ib) {
+            overlapping.push_back(found[i]);
+         }
+      }
+
+      // An empty box lies inside every box, so every empty box is a
+      // candidate; the tree finds none of them.
+      candidates.clear();
+      std::merge(overlapping.begin(), overlapping.end(),
+                 empty_boxes.begin(), empty_boxes.end(),
+                 std::back_inserter(candidates));
+      for (std::size_t c = 0; c < candidates.size(); c++) {
+         for (typename tbox::List<Box<DIM> >::Iterator
+                 l(remaining_pieces[candidates[c]]); l; l++) {
+            if ((remove * l()) == l()) {
+               box_list_array[ib].appendItem(l());
+            }
          }
       }
       box_list_array[ib].coalesceBoxes();
 
-      box_list.removeIntersections(remove);
+      for (std::size_t c = 0; c < overlapping.size(); c++) {
+         remaining_pieces[overlapping[c]].removeIntersections(remove);
+      }
    }
 }
 
