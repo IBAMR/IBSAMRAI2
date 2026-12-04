@@ -21,6 +21,7 @@
 #include "CopyOperation.h"
 #include "SumOperation.h"
 
+#include <cstring>
 #include <limits>
 
 #define PDAT_ARRAYDATA_VERSION 1
@@ -57,6 +58,24 @@ inline int abstract_stream_sizeof<int>(const int n)
    return SAMRAI::tbox::AbstractStream::sizeofInt(n);
 }
 
+template<>
+inline int abstract_stream_sizeof<bool>(const int n)
+{
+   return SAMRAI::tbox::AbstractStream::sizeofBool(n);
+}
+
+template<>
+inline int abstract_stream_sizeof<char>(const int n)
+{
+   return SAMRAI::tbox::AbstractStream::sizeofChar(n);
+}
+
+template<>
+inline int abstract_stream_sizeof<dcomplex>(const int n)
+{
+   return SAMRAI::tbox::AbstractStream::sizeofDoubleComplex(n);
+}
+
 template<int DIM, class TYPE>
 void MessageStream::packArrayData(const pdat::ArrayData<DIM,TYPE>& arraydata,
                                   const hier::Box<DIM>& dest_box,
@@ -64,7 +83,10 @@ void MessageStream::packArrayData(const pdat::ArrayData<DIM,TYPE>& arraydata,
 {
    int n_items = arraydata.getDepth() * dest_box.size();
    int n_bytes = abstract_stream_sizeof<TYPE>(n_items);
+   alignCursor(static_cast<int>(alignof(TYPE)));
    TYPE* dst_buffer = static_cast<TYPE*>(getPointerAndAdvanceCursor(n_bytes));
+   memset(reinterpret_cast<char*>(dst_buffer + n_items), 0,
+          n_bytes - n_items * sizeof(TYPE));
    hier::Box<DIM> src_box = hier::Box<DIM>::shift(dest_box, -src_shift);
    pdat::CopyOperation<TYPE> copyop;
    if (src_box == arraydata.getBox())
@@ -90,6 +112,7 @@ void MessageStream::unpackArrayData(pdat::ArrayData<DIM,TYPE>& arraydata,
 {
    int n_items = arraydata.getDepth() * dest_box.size();
    int n_bytes = abstract_stream_sizeof<TYPE>(n_items);
+   alignCursor(static_cast<int>(alignof(TYPE)));
    TYPE* src_buffer = static_cast<TYPE*>(getPointerAndAdvanceCursor(n_bytes));
    pdat::CopyOperation<TYPE> copyop;
    if (dest_box == arraydata.getBox())
@@ -115,6 +138,7 @@ void MessageStream::unpackAndSumArrayData(pdat::ArrayData<DIM,TYPE>& arraydata,
 {
    int n_items = arraydata.getDepth() * dest_box.size();
    int n_bytes = abstract_stream_sizeof<TYPE>(n_items);
+   alignCursor(static_cast<int>(alignof(TYPE)));
    TYPE* src_buffer = static_cast<TYPE*>(getPointerAndAdvanceCursor(n_bytes));
    pdat::SumOperation<TYPE> sumop;
    if (dest_box == arraydata.getBox())
@@ -544,11 +568,11 @@ void ArrayData<DIM,TYPE>::sum(
 /*
 *************************************************************************
 *									*
-* Pack data into the message stream.  Both packing routines add one	*
-* level of copy into a temporary buffer to reduce the number of calls	*
-* to the abstract stream packing routines.  These definitions will only	*
-* work for the standard built-in types of bool, char, double, float,	*
-* and int.								*
+* Pack data into the stream.  A tbox::MessageStream receives the values *
+* directly; other streams receive them through a temporary buffer,      *
+* which reduces the number of calls to the abstract stream routines.    *
+* These work for the types that abstract_stream_sizeof() is defined     *
+* for: bool, char, dcomplex, double, float, and int.                    *
 *									*
 *************************************************************************
 */
@@ -614,11 +638,11 @@ void ArrayData<DIM,TYPE>::packStream(
 /*
 *************************************************************************
 *									*
-* Unpack data from the message stream.  Both unpacking routines add one	*
-* level of copy into a temporary buffer to reduce the number of calls	*
-* to the abstract stream packing routines.  These definitions will only	*
-* work for the standard built-in types of bool, char, double, float,	*
-* and int.								*
+* Unpack data from the stream.  A tbox::MessageStream provides the      *
+* values directly; other streams provide them through a temporary       *
+* buffer, which reduces the number of calls to the abstract stream      *
+* routines.  These work for the types that abstract_stream_sizeof() is  *
+* defined for: bool, char, dcomplex, double, float, and int.            *
 *									*
 *************************************************************************
 */
@@ -682,11 +706,12 @@ void ArrayData<DIM,TYPE>::unpackStream(
 /*
 *************************************************************************
 *									*
-* Unpack data from the message stream and add to this array data object.*
-* Both unpacking routines add one level of copy into a temporary buffer *
-* to reduce the number of calls	to the abstract stream packing routines.*
-* These definitions will only work for the standard built-in types of   *
-* bool, char, double, float, and int.					*
+* Unpack data from the stream and add it to this array data object.  A  *
+* tbox::MessageStream provides the values directly; other streams       *
+* provide them through a temporary buffer, which reduces the number of  *
+* calls to the abstract stream routines.  These work for the types that *
+* abstract_stream_sizeof() is defined for: bool, char, dcomplex,        *
+* double, float, and int.                                               *
 *									*
 *************************************************************************
 */
