@@ -45,15 +45,19 @@ namespace SAMRAI {
  * query box rather than with n.  The queries return the same results, in
  * the same order, as a search of the tree.
  *
- * The index sorts the boxes by size into classes whose bins grow by
- * factors of two from the smallest box extent in each direction, so each
- * box meets at most 2^DIM bins of its class.  A class stores every bin of
- * its bounding box if there are at most twice as many bins as entries,
- * and otherwise only its B occupied bins, in a sorted list.  In each class
- * a query visits the bins its range covers, at most (query extent / bin
- * size + 1)^DIM, and in a sparse class never more than its occupied bins,
- * at a cost of log B per bin for a sorted list, and tests the boxes of
- * those bins.  Up to 32 boxes and images are scanned instead.
+ * The index sorts the boxes into classes by size in each direction.  A
+ * box has an exponent in each direction: the smallest power of two that,
+ * times the smallest box extent in that direction, covers its extent.  The
+ * index raises an exponent less than three below the box's largest to the
+ * largest.  A class's bins are the smallest extent times two to the
+ * class's exponent in each direction, so each box meets at most 2^DIM bins.
+ * A class stores every bin of its bounding box if there are at most twice
+ * as many bins as entries, and otherwise only its B occupied bins, in a
+ * sorted list.  A query tests the bounding box of each class.  In each
+ * class it meets, it visits the bins its range covers, at most (query
+ * extent / bin size + 1)^DIM, and in a sparse class never more than its
+ * occupied bins, at a cost of log B per bin for a sorted list, and tests
+ * the boxes of those bins.  Up to 32 boxes and images are scanned instead.
  * 
  * Following construction, two types of operations are supported by the 
  * member functions findOverlapIndices() and findLocalOverlapIndices().  
@@ -299,6 +303,12 @@ private:
     * @brief Up to this many entries are scanned instead of binned.
     */
    static const int s_max_scanned_entries = 32;
+
+   /*!
+    * @brief buildIndex() raises a box's exponent in a direction to the
+    * box's largest exponent when it is less than this far below it.
+    */
+   static const int s_class_exponent_gap = 3;
 
    /*!
     * @brief The entries: the boxes and periodic images of the tree, in

@@ -13,10 +13,10 @@
 #include "BoxTree.h"
 #include "BoxGraphUtilities.h"
 #include "tbox/SAMRAI_MPI.h"
-#include "tbox/MathUtilities.h"
 #include "tbox/Utilities.h"
 
 #include <algorithm>
+#include <map>
 #include <iostream>
 #include <iomanip>
 
@@ -250,9 +250,7 @@ template<int DIM> void BoxTree<DIM>::removeIntersections(BoxList<DIM>& fragments
 
 /*
  * Build the tree only to list the triples in the order of its queries, and
- * index them in that order.  Size class l holds the entries no larger than
- * base * 2^l in every direction and larger than base * 2^(l-1) in some;
- * base(d) is the smallest extent in d.
+ * index them in that order; base(d) is the smallest extent in d.
  */
 template<int DIM> void BoxTree<DIM>::buildIndex(
    const tbox::Array<typename BoxTreeNode<DIM>::Triple>& box_triples,
@@ -297,40 +295,64 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
       return;
    }
 
-   std::vector<int> class_of_entry(num_entries, -1);
-   int number_classes = 0;
+   /*
+    * A box's class has, in each direction, the smallest exponent l with
+    * base * 2^l at least the box's extent, so boxes long in different
+    * directions fall in different classes.  An exponent less than
+    * s_class_exponent_gap below the box's largest is raised to the
+    * largest, so boxes of similar extents in all directions share
+    * classes, as with one exponent per box, and only boxes much longer in
+    * some directions than in others get classes of their own shape.
+    */
+   std::vector< std::vector<int> > class_members;
+   std::map< std::vector<int>, int > class_numbers;
+   std::vector< std::vector<int> > class_exponents;
+   std::vector<int> exponents(DIM);
    for (int i = 0; i < num_entries; ++i) {
       if (d_entry_boxes[i].empty()) {
          continue;
       }
-      int l = 0;
       for (int d = 0; d < DIM; ++d) {
+         int l = 0;
          while ((static_cast<long>(base(d)) << l) <
                 d_entry_boxes[i].numberCells(d)) {
             ++l;
          }
+         exponents[d] = l;
       }
-      class_of_entry[i] = l;
-      number_classes = tbox::MathUtilities<int>::Max(number_classes, l + 1);
-   }
-
-   std::vector< std::pair< IntVector<DIM>, int > > bin_entries;
-   for (int l = 0; l < number_classes; ++l) {
-      SizeClass size_class;
-      for (int i = 0; i < num_entries; ++i) {
-         if (class_of_entry[i] == l) {
-            size_class.bounding_box += d_entry_boxes[i];
+      const int largest =
+         *std::max_element(exponents.begin(), exponents.end());
+      for (int d = 0; d < DIM; ++d) {
+         if (largest - exponents[d] < s_class_exponent_gap) {
+            exponents[d] = largest;
          }
       }
-      if (size_class.bounding_box.empty()) {
-         continue;
+      typename std::map< std::vector<int>, int >::iterator c =
+         class_numbers.find(exponents);
+      if (c == class_numbers.end()) {
+         c = class_numbers.insert(
+            std::make_pair(exponents,
+                           static_cast<int>(class_exponents.size()))).first;
+         class_exponents.push_back(exponents);
+         class_members.push_back(std::vector<int>());
+      }
+      class_members[c->second].push_back(i);
+   }
+   const int number_classes = static_cast<int>(class_exponents.size());
+
+   std::vector< std::pair< IntVector<DIM>, int > > bin_entries;
+   for (int k = 0; k < number_classes; ++k) {
+      const std::vector<int>& members = class_members[k];
+      SizeClass size_class;
+      for (std::size_t m = 0; m < members.size(); ++m) {
+         size_class.bounding_box += d_entry_boxes[members[m]];
       }
       double total_bins = 1.0;
       for (int d = 0; d < DIM; ++d) {
          // A bin wider than the bounding box gives the same single bin.
          const int extent = size_class.bounding_box.numberCells(d);
          size_class.bin_size(d) = static_cast<int>(
-            std::min(static_cast<long>(base(d)) << l,
+            std::min(static_cast<long>(base(d)) << class_exponents[k][d],
                      static_cast<long>(extent)));
          size_class.number_bins(d) =
             (extent + size_class.bin_size(d) - 1) / size_class.bin_size(d);
@@ -339,14 +361,13 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
 
       bin_entries.clear();
       IntVector<DIM> lower(0), upper(0);
-      for (int i = 0; i < num_entries; ++i) {
-         if (class_of_entry[i] == l) {
-            getBinRange(size_class, d_entry_boxes[i], lower, upper);
-            IntVector<DIM> bin(lower);
-            do {
-               bin_entries.push_back(std::make_pair(bin, i));
-            } while (nextBin(bin, lower, upper));
-         }
+      for (std::size_t m = 0; m < members.size(); ++m) {
+         const int i = members[m];
+         getBinRange(size_class, d_entry_boxes[i], lower, upper);
+         IntVector<DIM> bin(lower);
+         do {
+            bin_entries.push_back(std::make_pair(bin, i));
+         } while (nextBin(bin, lower, upper));
       }
       std::sort(bin_entries.begin(), bin_entries.end(), lessEntry);
 
