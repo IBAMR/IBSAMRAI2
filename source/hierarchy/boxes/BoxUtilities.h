@@ -331,17 +331,30 @@ template<int DIM> struct BoxUtilities
                                            const IntVector<DIM>& ext_ghosts);
 
    /**
-    * Find a step, slot or gap in the domain that is narrower than the given
-    * ghost cell width.  Near such a feature, a ghost box can reach cells
-    * outside the domain that no boundary box of the patch covers, or a
-    * boundary fill box can cover cells inside the domain, at any patch
-    * layout.  Directions in which periodic_shift is nonzero have no
-    * boundary.  If a feature is found, the function returns true and sets
-    * cell to a cell outside the domain next to it and direction to the
-    * direction in which it is too narrow.  Otherwise it returns false.
+    * Check the boundary fills of the domain boxes, treating each box as a
+    * patch with the given ghost cell width and using the domain grown by
+    * the periodic shift.  As in the fills, a box gets boundary boxes only
+    * if it touches a regular boundary, that is, if a cell of the layer one
+    * cell wide around it lies outside the grown domain.  The function
+    * returns true, and sets domain_box and cell, if
+    *
+    *    - a box touches no regular boundary and has a ghost cell outside
+    *      the grown domain (touches_boundary false, direction -1); or
+    *    - a boundary fill box of a box contains a cell of the grown domain
+    *      (touches_boundary true, direction set to the first direction of
+    *      that boundary box); or
+    *    - a ghost cell of a box lies outside the grown domain and in no
+    *      boundary fill box of the box (touches_boundary true,
+    *      direction -1).
+    *
+    * The cell may lie in a periodic image of the domain.  Each condition
+    * leaves ghost cells unset or overwrites cells in the domain at any
+    * patch layout.  Otherwise the function returns false.
     */
-   static bool findNarrowDomainFeature(Index<DIM>& cell,
+   static bool findNarrowDomainFeature(Box<DIM>& domain_box,
+                                       Index<DIM>& cell,
                                        int& direction,
+                                       bool& touches_boundary,
                                        const BoxList<DIM>& domain,
                                        const IntVector<DIM>& ghosts,
                                        const IntVector<DIM>& periodic_shift);

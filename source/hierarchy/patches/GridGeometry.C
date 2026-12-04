@@ -609,7 +609,7 @@ template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
    const Box<DIM>& box, 
    const BoxArray<DIM>& domain_boxes, 
    const IntVector<DIM>& ghosts, 
-   const IntVector<DIM> &periodic_shift) const
+   const IntVector<DIM> &periodic_shift)
 {
 
    const Index<DIM> ifirst = box.lower();

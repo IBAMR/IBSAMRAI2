@@ -11,6 +11,11 @@
 #define included_hier_BoxUtilities_C
 
 #include "BoxUtilities.h"
+#include "BoundaryBox.h"
+#include "BoundaryLookupTable.h"
+#include "BoxTree.h"
+#include "GridGeometry.h"
+#include "PatchGeometry.h"
 
 
 #include <stdlib.h>
@@ -579,71 +584,107 @@ template<int DIM> bool BoxUtilities<DIM>::extendBoxToDomainBoundary(
 /*
 *************************************************************************
 *                                                                       *
-* Find a step, slot or gap in the domain narrower than the ghost width. *
-* For each direction and side, the wall cells are the cells outside the *
-* domain next to it.  The run of cells outside the domain that starts   *
-* at a wall cell must be as long as the ghost width (no gap or slot),   *
-* and so must the run of cells inside the domain that starts at a       *
-* domain cell next to a wall cell in another direction (no step).       *
+* Treat each domain box as a patch.  A patch whose ghost box leaves the *
+* domain grown by the periodic shift must touch a regular boundary, its *
+* boundary fill boxes must cover every ghost cell outside the grown     *
+* domain, and no fill box may contain a cell of the grown domain.       *
 *                                                                       *
 *************************************************************************
 */
 
 template<int DIM> bool BoxUtilities<DIM>::findNarrowDomainFeature(
+   Box<DIM>& domain_box,
    Index<DIM>& cell,
    int& direction,
+   bool& touches_boundary,
    const BoxList<DIM>& domain,
    const IntVector<DIM>& ghosts,
    const IntVector<DIM>& periodic_shift)
 {
-   BoxList<DIM> dom(domain);
-   dom.grow(periodic_shift);
-   dom.simplifyBoxes();
+   const BoxArray<DIM> boxes(domain);
+   BoxArray<DIM> grown(boxes);
+   for (int i = 0; i < grown.size(); i++) {
+      grown[i].grow(periodic_shift);
+   }
+   const BoxTree<DIM> tree(grown);
 
-   for (int d = 0; d < DIM; d++) {
-      if (periodic_shift(d) != 0 || ghosts(d) <= 1) continue;
-      for (int side = -1; side <= 1; side += 2) {
-         IntVector<DIM> normal(0);
-         normal(d) = side;
+   const BoundaryLookupTable<DIM>* blut =
+      BoundaryLookupTable<DIM>::getLookupTable();
 
-         BoxList<DIM> walls(dom);
-         walls.shift(normal);
-         walls.removeIntersections(dom);
+   for (int i = 0; i < boxes.size(); i++) {
+      const Box<DIM>& box = boxes[i];
+      Box<DIM> ghost_box(box);
+      ghost_box.grow(ghosts);
 
-         BoxList<DIM> found;
-         int shift_back = 0;
-         for (int j = 1; j < ghosts(d) && found.isEmpty(); j++) {
-            found = walls;
-            found.shift(normal * j);
-            found.intersectBoxes(dom);
-            shift_back = j;
-         }
+      BoxList<DIM> neighbors;
+      tree.findOverlapBoxes(neighbors, ghost_box);
+      BoxList<DIM> unset(ghost_box);
+      unset.removeIntersections(box);
+      unset.removeIntersections(neighbors);
+      if (unset.isEmpty()) continue;
 
-         for (int t = 0; t < DIM && found.isEmpty(); t++) {
-            if (t == d || ghosts(t) == 0) continue;
-            for (int tside = -1; tside <= 1 && found.isEmpty(); tside += 2) {
-               IntVector<DIM> tangent(0);
-               tangent(t) = tside;
-               BoxList<DIM> next(walls);
-               next.shift(tangent);
-               next.intersectBoxes(dom);
-               for (int j = 1; j < ghosts(d) && found.isEmpty(); j++) {
-                  found = next;
-                  found.shift(normal * j);
-                  found.removeIntersections(dom);
-                  shift_back = j;
-               }
-               if (!found.isEmpty()) {
-                  found.shift(-tangent);
-               }
+      /*
+       * The fills give boundary boxes only to a patch that touches a
+       * regular boundary; see GridGeometry::findPatchesTouchingBoundaries().
+       */
+      Box<DIM> layer_box(box);
+      layer_box.grow(IntVector<DIM>(1));
+      BoxList<DIM> layer_neighbors;
+      tree.findOverlapBoxes(layer_neighbors, layer_box);
+      BoxList<DIM> layer(layer_box);
+      layer.removeIntersections(layer_neighbors);
+      if (layer.isEmpty()) {
+         domain_box = box;
+         cell = unset.getFirstItem().lower();
+         direction = -1;
+         touches_boundary = false;
+         return(true);
+      }
+
+      /*
+       * Pass getBoundaryBoxes() the domain boxes that its slabs reach.
+       */
+      Box<DIM> reach(ghost_box);
+      reach.grow(IntVector<DIM>(1));
+      tbox::Array<int> near;
+      tree.findOverlapIndices(near, reach);
+      BoxArray<DIM> near_boxes(near.size());
+      for (int j = 0; j < near.size(); j++) {
+         near_boxes[j] = boxes[near[j]];
+      }
+
+      tbox::Array< BoundaryBox<DIM> > boundaries[DIM];
+      GridGeometry<DIM>::getBoundaryBoxes(boundaries, box, near_boxes,
+                                          ghosts, periodic_shift);
+
+      for (int c = 0; c < DIM; c++) {
+         for (int b = 0; b < boundaries[c].size(); b++) {
+            const BoundaryBox<DIM>& bbox = boundaries[c][b];
+            const Box<DIM> fill_box =
+               PatchGeometry<DIM>::getBoundaryFillBox(bbox, box, ghosts);
+            if (fill_box.empty()) continue;
+
+            BoxList<DIM> covered;
+            tree.findOverlapBoxes(covered, fill_box);
+            covered.intersectBoxes(fill_box);
+            if (!covered.isEmpty()) {
+               domain_box = box;
+               cell = covered.getFirstItem().lower();
+               direction = blut->getDirections(bbox.getLocationIndex(),
+                                               bbox.getBoundaryType())[0];
+               touches_boundary = true;
+               return(true);
             }
+            unset.removeIntersections(fill_box);
          }
+      }
 
-         if (!found.isEmpty()) {
-            cell = found.getFirstItem().lower() - normal * shift_back;
-            direction = d;
-            return(true);
-         }
+      if (!unset.isEmpty()) {
+         domain_box = box;
+         cell = unset.getFirstItem().lower();
+         direction = -1;
+         touches_boundary = true;
+         return(true);
       }
    }
    return(false);

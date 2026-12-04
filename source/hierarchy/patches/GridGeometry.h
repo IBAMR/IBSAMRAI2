@@ -309,12 +309,12 @@ public:
     * Boxes are extended along the boundary to the edge of the ghost layer
     * if necessary.
     */
-   void getBoundaryBoxes(
+   static void getBoundaryBoxes(
       tbox::Array< BoundaryBox<DIM> > boundaries[DIM],
       const Box<DIM>& box,
       const BoxArray<DIM>& domain_boxes,
       const IntVector<DIM>& ghosts,
-      const IntVector<DIM> &periodic_shift) const;
+      const IntVector<DIM> &periodic_shift);
 
 private:
 

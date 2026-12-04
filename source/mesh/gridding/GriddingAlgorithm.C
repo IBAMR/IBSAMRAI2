@@ -476,20 +476,48 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeCoarsestLevel(
                  << "contain intersections with each other!");
       }
 
+      const hier::IntVector<DIM> periodic_shift =
+         patch_hierarchy->getGridGeometry()->getPeriodicShift();
+      hier::Box<DIM> narrow_box;
       hier::Index<DIM> narrow_cell(0);
       int narrow_dir = 0;
+      bool narrow_touches = true;
       if ( hier::BoxUtilities<DIM>::findNarrowDomainFeature(
-              narrow_cell, narrow_dir, domain_list, extend_ghosts,
-              patch_hierarchy->getGridGeometry()->getPeriodicShift()) ) {
-         TBOX_ERROR(d_object_name << ":  "
-                 << "The physical domain has a step, slot or gap narrower\n"
-                 << "than the ghost cell width " << extend_ghosts
-                 << " in direction " << narrow_dir << ", next to cell "
-                 << narrow_cell << ".\nBoundary fills there would leave "
-                 << "ghost cells unset or overwrite cells\nin the domain at "
-                 << "any patch layout.  Widen the feature to at least the\n"
-                 << "ghost cell width or reduce the ghost cell width."
-                 << std::endl);
+              narrow_box, narrow_cell, narrow_dir, narrow_touches,
+              domain_list, extend_ghosts, periodic_shift) ) {
+         narrow_cell = movePeriodicCellIntoDomain(narrow_cell,
+                          domain_list.getBoundingBox(), periodic_shift);
+         if (!narrow_touches) {
+            TBOX_ERROR(d_object_name << ":  Domain box " << narrow_box
+                 << " touches no physical boundary,\nbut its ghost cell "
+                 << narrow_cell << " lies outside the domain for the ghost "
+                 << "cell\nwidth " << extend_ghosts << ".  Boundary fills "
+                 << "set ghost cells only on patches that touch the\n"
+                 << "boundary, so this cell would stay unset at any patch "
+                 << "layout.  Move a face\nof the box so that the face ends "
+                 << "at the boundary corner or edge near this\ncell, or at "
+                 << "least the ghost cell width from it." << std::endl);
+         } else if (narrow_dir >= 0) {
+            TBOX_ERROR(d_object_name << ":  A boundary fill box of domain "
+                 << "box " << narrow_box << " in direction " << narrow_dir
+                 << "\ncontains domain cell " << narrow_cell << " for the "
+                 << "ghost cell width " << extend_ghosts << ".  The domain "
+                 << "has a\nstep, slot, gap, or corner gap narrower than "
+                 << "the ghost cell width there, so\nboundary fills would "
+                 << "overwrite cells in the domain at any patch layout.\n"
+                 << "Widen the feature to at least the ghost cell width or "
+                 << "reduce the ghost cell\nwidth." << std::endl);
+         } else {
+            TBOX_ERROR(d_object_name << ":  Ghost cell " << narrow_cell
+                 << " of domain box " << narrow_box << " lies outside the "
+                 << "domain\nand in no boundary fill box of the box for the "
+                 << "ghost cell width " << extend_ghosts << ".  The\n"
+                 << "domain has a step, slot, gap, or corner gap narrower "
+                 << "than the ghost cell\nwidth there, so boundary fills "
+                 << "would leave ghost cells unset at any patch\nlayout.  "
+                 << "Widen the feature to at least the ghost cell width or "
+                 << "reduce the\nghost cell width." << std::endl);
+         }
       }
 
       if ( (d_max_levels > 1)
@@ -536,6 +564,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeCoarsestLevel(
                                          level_boxes,
                                          mapping);
 
+      checkPatchesWithoutBoundaryContact(
+         patch_hierarchy->getPatchLevel(level_number), extend_ghosts);
+
       // "true" argument: const bool initial_time = true;
       d_tag_init_strategy->initializeLevelData(patch_hierarchy, level_number,
                                                level_time,
@@ -553,6 +584,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeCoarsestLevel(
                                          ratio_to_level_zero,
                                          level_boxes,
                                          mapping);
+
+      checkPatchesWithoutBoundaryContact(
+         patch_hierarchy->getPatchLevel(level_number), extend_ghosts);
 
       // "false" argument: const bool initial_time = false;
       d_tag_init_strategy->initializeLevelData(patch_hierarchy, level_number,
@@ -1432,6 +1466,120 @@ template<int DIM> void GriddingAlgorithm<DIM>::checkOverlappingPatches(
    }
 
    return;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Stop if a patch that touches no regular boundary has a ghost cell     *
+* outside the domain grown by the periodic shift.  The fills give such  *
+* a patch no boundary boxes, so the cell would stay unset.  Each        *
+* processor tests its local patches, and every processor stops with the *
+* message for the lowest-numbered such patch.                           *
+*                                                                       *
+*************************************************************************
+*/
+template<int DIM> void GriddingAlgorithm<DIM>::checkPatchesWithoutBoundaryContact(
+   const tbox::Pointer< hier::PatchLevel<DIM> >& level,
+   const hier::IntVector<DIM>& ghosts) const
+{
+   const hier::BoxArray<DIM>& domain = level->getPhysicalDomain();
+   const hier::IntVector<DIM> periodic_shift =
+      level->getGridGeometry()->getPeriodicShift(level->getRatio());
+   hier::BoxArray<DIM> grown(domain);
+   for (int i = 0; i < grown.size(); i++) {
+      grown[i].grow(periodic_shift);
+   }
+   const hier::BoxTree<DIM> tree(grown);
+
+   const int npatches = level->getNumberOfPatches();
+   int first = npatches;
+   for (typename hier::PatchLevel<DIM>::Iterator ip(level); ip; ip++) {
+      tbox::Pointer< hier::Patch<DIM> > patch = level->getPatch(ip());
+      if (patch->getPatchGeometry()->getTouchesRegularBoundary()) continue;
+      if (!cellsOutsideDomain(patch->getBox(), ghosts, tree).isEmpty()) {
+         first = tbox::MathUtilities<int>::Min(first, ip());
+      }
+   }
+   first = tbox::SAMRAI_MPI::minReduction(first);
+   if (first == npatches) return;
+
+   const hier::Box<DIM>& box = level->getBoxForPatch(first);
+   const hier::Index<DIM> cell = movePeriodicCellIntoDomain(
+      cellsOutsideDomain(box, ghosts, tree).getFirstItem().lower(),
+      domain.getBoundingBox(), periodic_shift);
+
+   tbox::Array<int> indices;
+   tree.findOverlapIndices(indices, box);
+   int cut_from = -1;
+   for (int j = 0; j < indices.size(); j++) {
+      if (domain[indices[j]].contains(box) && !(domain[indices[j]] == box)) {
+         cut_from = indices[j];
+      }
+   }
+
+   if (cut_from >= 0) {
+      TBOX_ERROR(d_object_name << ":  Patch " << box << " of level "
+              << level->getLevelNumber() << " touches no physical\n"
+              << "boundary, but its ghost cell " << cell << " lies outside "
+              << "the domain for the ghost\ncell width " << ghosts << ".  "
+              << "Boundary fills set ghost cells only on patches that "
+              << "touch\nthe boundary, so this cell would stay unset.  The "
+              << "load balancer cut the\npatch from domain box "
+              << domain[cut_from] << ", at cuts that depend on\n"
+              << "largest_patch_size and the number of processes.  Move a "
+              << "face of the domain\nbox so that the face ends at the "
+              << "boundary corner or edge near this cell, or\nat least "
+              << "the ghost cell width from it." << std::endl);
+   } else {
+      TBOX_ERROR(d_object_name << ":  Patch " << box << " of level "
+              << level->getLevelNumber() << " touches no physical\n"
+              << "boundary, but its ghost cell " << cell << " lies outside "
+              << "the domain for the ghost\ncell width " << ghosts << ".  "
+              << "Boundary fills set ghost cells only on patches that "
+              << "touch\nthe boundary, so this cell would stay unset.  "
+              << "Move a face of a domain box\nso that the face ends at the "
+              << "boundary corner or edge near this cell, or\nat least "
+              << "the ghost cell width from it." << std::endl);
+   }
+}
+
+/*
+*************************************************************************
+*************************************************************************
+*/
+template<int DIM> hier::BoxList<DIM> GriddingAlgorithm<DIM>::cellsOutsideDomain(
+   const hier::Box<DIM>& box,
+   const hier::IntVector<DIM>& ghosts,
+   const hier::BoxTree<DIM>& tree)
+{
+   hier::Box<DIM> ghost_box(box);
+   ghost_box.grow(ghosts);
+   hier::BoxList<DIM> overlaps;
+   tree.findOverlapBoxes(overlaps, ghost_box);
+   hier::BoxList<DIM> outside(ghost_box);
+   outside.removeIntersections(overlaps);
+   return(outside);
+}
+
+/*
+*************************************************************************
+*************************************************************************
+*/
+template<int DIM> hier::Index<DIM> GriddingAlgorithm<DIM>::movePeriodicCellIntoDomain(
+   const hier::Index<DIM>& cell,
+   const hier::Box<DIM>& bounding_box,
+   const hier::IntVector<DIM>& periodic_shift)
+{
+   hier::Index<DIM> moved(cell);
+   for (int d = 0; d < DIM; d++) {
+      const int p = periodic_shift(d);
+      if (p != 0) {
+         const int lo = bounding_box.lower(d);
+         moved(d) = lo + ((cell(d) - lo) % p + p) % p;
+      }
+   }
+   return(moved);
 }
 
 /*

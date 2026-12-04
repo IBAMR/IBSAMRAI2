@@ -78,7 +78,7 @@ template<int DIM>  PatchGeometry<DIM>::~PatchGeometry()
 template<int DIM> Box<DIM>
 PatchGeometry<DIM>::getBoundaryFillBox(const BoundaryBox<DIM>& bbox,
                                         const Box<DIM>& patch_box,
-                                        const IntVector<DIM>& gcw) const
+                                        const IntVector<DIM>& gcw)
 {
 #ifdef DEBUG_CHECK_ASSERTIONS
    for (int i = 0; i < DIM; i++) {
