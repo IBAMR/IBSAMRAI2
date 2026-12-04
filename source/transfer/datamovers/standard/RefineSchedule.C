@@ -1282,6 +1282,16 @@ template<int DIM> void RefineSchedule<DIM>::findFineBorderData()
                border_data.d_overlap = dst_geometry->calculateOverlap(
                   *factory->getBoxGeometry(b()), b(), true,
                   s_constant_zero_intvector);
+               if (border_data.d_overlap.isNull()) {
+                  TBOX_ERROR("RefineSchedule<DIM>::findFineBorderData\n"
+                             << "The schedule does not support an in-place"
+                             << " fill of outerface or outerside data.\n"
+                             << "The item has `Source' and `Scratch' patch"
+                             << " data "
+                             << d_dst_level->getPatchDescriptor()->
+                                   mapIndexToName(l().d_scratch)
+                             << "." << std::endl);
+               }
                if (!border_data.d_overlap->isOverlapEmpty()) {
                   d_fine_border_data.push_back(border_data);
                }
