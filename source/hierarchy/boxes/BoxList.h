@@ -153,14 +153,36 @@ public:
     * Combine any boxes in the list which may be coalesced.  Two boxes
     * may be coalesced if their union is a box (recall that boxes are not
     * closed under index set unions).  Empty boxes on the list are removed 
-    * during this process.  Note that this is potentially an expensive 
-    * calculation (e.g., it will require \f$(N-1)!\f$ box comparisons for a box
-    * list with \f$N\f$ boxes in the worst possible case).  So this routine 
-    * should be used sparingly.  Also note that this routine is different 
+    * during this process.  Note that this routine is different
     * than simplifyBoxes() since it does not produce a canonical ordering.  
     * In particular, this routine processes the boxes in the order in which 
     * they appear on the list, rather than attempting to coalesce boxes 
-    * along specific coordinate directions before others. 
+    * along specific coordinate directions before others.
+    *
+    * The boxes are processed as follows: the first box on the list that may
+    * be coalesced with a later box is merged into the first such later box,
+    * which keeps its place on the list, and the search starts again from
+    * the front of the list.  Except for short lists and lists that contain
+    * empty boxes, the boxes are processed with an index that gives the same
+    * result without restarting the search.  Each box is then searched once
+    * when the search reaches it, and each merge is followed by one search
+    * for the grown box.  The next box on the list is tested first, so a
+    * list whose boxes are merged in list order, such as a row of boxes,
+    * needs no other search.  Otherwise, each search examines the boxes with
+    * the same bounds as the box in all directions but one and, if the box
+    * overlaps another box, the boxes that overlap another box.  For the
+    * lists built by the gridding algorithm, few boxes are examined in each
+    * search.  For long rows of boxes with the same cross section and for
+    * one-dimensional lists, when their boxes are not merged in list order,
+    * and for lists in which most boxes overlap, a search may examine most
+    * of the list, and the work is \f$O(N^2)\f$ for a list with \f$N\f$
+    * boxes, which is the worst case for lists processed with the index.
+    * Finding the boxes that overlap another box compares each box with the
+    * boxes that overlap it in one direction, which grows faster than
+    * linearly for large lists that fill a region and is \f$O(N^2)\f$ in the
+    * worst case, for example for a chain of nested boxes.  Short lists and
+    * lists that contain empty boxes are processed by direct search, which
+    * requires \f$O(N^3)\f$ box comparisons in the worst case.
     */
    void coalesceBoxes();
 
@@ -238,6 +260,59 @@ private:
     *
     */
    static void heapify(Box<DIM>** heap, const int i, const int j);
+
+   /**
+    * Types used by coalesceBoxes(), defined in BoxList.C: the face key
+    * of a box in one direction and the index of the boxes on the list.
+    */
+   struct FaceKey;
+   struct CoalesceIndex;
+
+   /**
+    * Set the face key of the box in the given direction.
+    */
+   static void makeFaceKey(FaceKey& key,
+                           const Box<DIM>& box,
+                           const int dimension);
+
+   /**
+    * Add the face entry of the box at the given position in the given
+    * direction to the index, or remove it.  The box passed to
+    * eraseFace() gives the face key under which the entry was added.
+    */
+   static void insertFace(CoalesceIndex& index,
+                          const int position,
+                          const int dimension);
+   static void eraseFace(CoalesceIndex& index,
+                         const int position,
+                         const int dimension,
+                         const Box<DIM>& box);
+
+   /**
+    * Mark the boxes that overlap another box in the index.
+    */
+   static void findOverlappingBoxes(CoalesceIndex& index);
+
+   /**
+    * Return true if the two non-empty boxes may be coalesced.
+    */
+   static bool canCoalesce(const Box<DIM>& box1, const Box<DIM>& box2);
+
+   /**
+    * Return the first position strictly between lower and upper that
+    * holds a box that may be coalesced with the box at the given
+    * position, or -1 if there is none.
+    */
+   static int findCoalescePartner(const CoalesceIndex& index,
+                                  const int position,
+                                  const int lower,
+                                  const int upper);
+
+   /**
+    * The direct search that defines the result of coalesceBoxes(), used
+    * for short lists and for lists that contain empty boxes.
+    */
+   void coalesceBoxesBySearch();
 
 };
 

@@ -179,6 +179,10 @@ template<int DIM> bool Box<DIM>::coalesceIntervals(
 * is a box.  This routine attempts to coalesce the boxes along          *
 * each coordinate direction using the coalesceIntervals() function.     *
 *                                                                       *
+* BoxList<DIM>::canCoalesce() and BoxList<DIM>::findCoalescePartner()   *
+* repeat this test for non-empty boxes without modifying them, so they  *
+* must be kept in step with this routine.                               *
+*                                                                       *
 *************************************************************************
 */
 
