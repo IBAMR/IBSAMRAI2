@@ -20,6 +20,8 @@
 #include "OuteredgeGeometry.h"
 #include "Patch.h"
 
+#include <typeinfo>
+
 
 #ifdef DEBUG_NO_INLINE
 #include "OuteredgeDataFactory.I"
@@ -169,6 +171,20 @@ bool OuteredgeDataFactory<DIM,TYPE>::validCopyTo(
    return(valid_copy);
 }
 
+template <int DIM, class TYPE>
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory class.                                            *
+*                                                                       *
+*************************************************************************
+*/
+
+bool OuteredgeDataFactory<DIM,TYPE>::hasSameDataTypeAndCentering(
+   const hier::PatchDataFactory<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
+}
 
 }
 }
