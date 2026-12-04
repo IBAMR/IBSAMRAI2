@@ -330,6 +330,9 @@ public:
     * in the specified box domains.  This routine is only defined for
     * the built-in types of bool, char, double, float, int, and dcomplex.  For
     * all other types, a specialized implementation must be provided.
+    * The result is an upper bound: for double and dcomplex data, it
+    * includes 4 bytes of alignment padding for each box, which a
+    * tbox::MessageStream uses only when the box would start unaligned.
     * 
     * @param boxes Const reference to box list describing the spatial extents
     *              of the index space regions of interest.
