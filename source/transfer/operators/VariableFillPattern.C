@@ -12,6 +12,8 @@
 
 #include "VariableFillPattern.h"
 
+#include <typeinfo>
+
 namespace SAMRAI {
     namespace xfer {
 
@@ -58,6 +60,13 @@ VariableFillPattern<DIM>::calculateOverlapOnLevel(const hier::BoxGeometry<DIM>& 
                            src_mask,
                            overwrite_interior,
                            src_offset);
+}
+
+template<int DIM>
+bool VariableFillPattern<DIM>::computesSameOverlapsAs(
+   const VariableFillPattern<DIM>& other) const
+{
+   return(typeid(*this) == typeid(other));
 }
 
 template<int DIM>
