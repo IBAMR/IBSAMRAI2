@@ -118,6 +118,14 @@ void MessageStream::printClassData(std::ostream& os) const
 *************************************************************************
 */
 
+void MessageStream::alignCursor(const int alignment)
+{
+   const int pad = (alignment - d_buffer_index % alignment) % alignment;
+   if (pad > 0) {
+      memset(getPointerAndAdvanceCursor(pad), 0, pad);
+   }
+}
+
 void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
 {
    void *ptr = d_buffer.getPointer(d_buffer_index);
@@ -146,8 +154,10 @@ void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
    if (d_use_xdr) {							\
       d_xdr_manager.pack(m_data, m_size);				\
-   } else {								\
-      memcpy(ptr, (void *) m_data, m_bytes);				\
+   } else if (m_bytes > 0) {						\
+      const int data_bytes = (m_size)*static_cast<int>(sizeof(*(m_data))); \
+      memcpy(ptr, (const void *) m_data, data_bytes);			\
+      memset((char *) ptr + data_bytes, 0, (m_bytes) - data_bytes);	\
    }                                                                    \
    } while (0)
 
@@ -155,8 +165,9 @@ void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
    if (d_use_xdr) {							\
       d_xdr_manager.unpack(m_data, m_size);				\
-   } else {								\
-      memcpy((void *) m_data, ptr, m_bytes);				\
+   } else if (m_bytes > 0) {						\
+      memcpy((void *) m_data, ptr,					\
+             (m_size)*static_cast<int>(sizeof(*(m_data))));		\
    }                                                                    \
    } while (0)
 
@@ -164,12 +175,19 @@ void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
 
 #define PACK(m_data,m_size,m_bytes) do {				\
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
-   memcpy(ptr, (void *) m_data, m_bytes);                               \
+   if (m_bytes > 0) {							\
+      const int data_bytes = (m_size)*static_cast<int>(sizeof(*(m_data))); \
+      memcpy(ptr, (const void *) m_data, data_bytes);			\
+      memset((char *) ptr + data_bytes, 0, (m_bytes) - data_bytes);	\
+   }									\
    } while (0)
    
 #define UNPACK(m_data,m_size,m_bytes) do {				\
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
-   memcpy((void *) m_data, ptr, m_bytes);                               \
+   if (m_bytes > 0) {							\
+      memcpy((void *) m_data, ptr,					\
+             (m_size)*static_cast<int>(sizeof(*(m_data))));		\
+   }									\
    } while (0)
 
 #endif
@@ -209,6 +227,9 @@ void MessageStream::pack(const bool *data, const int n)
       char *c_ptr = (char *) ptr;
       for (int i = 0; i < n; i++) {
          c_ptr[i] = (data[i] ? '\001' : '\000');
+      }
+      if (bytes > 0) {
+         memset(c_ptr + n, 0, bytes - n);
       }
    }
 }
