@@ -462,9 +462,10 @@ public:
 
    /**
     * Returns pointer to a BoxTree object that was constructed
-    * using boxes on this level.
+    * using boxes on this level and their periodic images.  The tree
+    * is built on the first call and kept.
     */
-   tbox::Pointer< BoxTree<DIM> > getBoxTree();
+   tbox::Pointer< BoxTree<DIM> > getBoxTree() const;
 
    /**
     * Returns pointer to BinaryTree 
@@ -566,7 +567,7 @@ private:
     */
    tbox::Pointer< BoxGraph<DIM> > d_box_graph;
    tbox::Pointer< BoxTop<DIM> > d_box_top;
-   tbox::Pointer< BoxTree<DIM> > d_box_tree;
+   mutable tbox::Pointer< BoxTree<DIM> > d_box_tree;
  
    /*
     * Manages communications in clustering algorithms
