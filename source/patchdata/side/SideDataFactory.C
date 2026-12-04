@@ -20,6 +20,8 @@
 #include "OutersideDataFactory.h"
 #include "Patch.h"
 
+#include <typeinfo>
+
 
 #ifdef DEBUG_NO_INLINE
 #include "SideDataFactory.I"
@@ -185,6 +187,26 @@ bool SideDataFactory<DIM,TYPE>::validCopyTo(
    }
 
    return(valid_copy);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory class and direction vector.                       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM, class TYPE>
+bool SideDataFactory<DIM,TYPE>::hasSameDataTypeAndCentering(
+   const hier::PatchDataFactory<DIM>& other) const
+{
+   if (typeid(other) != typeid(*this)) {
+      return(false);
+   }
+   const SideDataFactory<DIM,TYPE>& other_sdf =
+      static_cast<const SideDataFactory<DIM,TYPE>&>(other);
+   return(other_sdf.getDirectionVector() == d_directions);
 }
 
 }

@@ -19,6 +19,8 @@
 #include "Geometry.h"
 #include "IndexData.h"
 
+#include <typeinfo>
+
 namespace SAMRAI {
     namespace pdat {
 
@@ -143,6 +145,21 @@ bool IndexDataFactory<DIM,TYPE,BOX_GEOMETRY>::validCopyTo(
    }
 
    return(valid_copy);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory class.                                            *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM, class TYPE, class BOX_GEOMETRY>
+bool IndexDataFactory<DIM,TYPE,BOX_GEOMETRY>::hasSameDataTypeAndCentering(
+   const hier::PatchDataFactory<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
 }
 
 }
