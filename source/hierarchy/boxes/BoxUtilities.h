@@ -272,9 +272,15 @@ template<int DIM> struct BoxUtilities
     * parallel to a box face and lies strictly in the interior of the ghost 
     * cell layer adjacent to that face.  In other words, we eliminate
     * ghost cell regions residing outside of a given domain and which are
-    * narrower than the specified ghost width.   The boolean return value
-    * is true if the input box was extended to the boundary and thus
-    * is changed by the routine.  Otherwise, the return value is false.
+    * narrower than the specified ghost width.   A face stops before
+    * the first cell outside the domain in those columns of the box that
+    * are inside the domain at that face, so the routine adds no cell
+    * outside the domain to a box that lies inside it.  Columns that are
+    * outside the domain at the face do not limit the move, so a box that
+    * lies partly outside the domain can gain cells outside it.  The
+    * boolean return value is true if the input box was extended to the
+    * boundary and thus is changed by the routine.  Otherwise, the return
+    * value is false.
     * 
     * See description of bad_interval in the class header comments for 
     * more details.

@@ -546,6 +546,30 @@ template<int DIM> bool BoxUtilities<DIM>::extendBoxToDomainBoundary(
                box_lo = tbox::MathUtilities<int>::Min(box_lo, lb().upper(id)+1);
             }
 
+            // Stop before the first cell outside the domain in the box's own
+            // columns that are inside the domain at the face
+            if (box_lo < box.lower(id)) {
+               Box<DIM> face_region = box;
+               face_region.upper(id) = box.lower(id);
+
+               BoxList<DIM> face_boxes(face_region);
+               face_boxes.intersectBoxes(domain);
+
+               for (typename BoxList<DIM>::Iterator fb(face_boxes); fb; fb++) {
+                  Box<DIM> own_region = fb();
+                  own_region.lower(id) = test_ghost_box.lower(id);
+                  own_region.upper(id) = box.lower(id)-1;
+
+                  outside_boxes = outside_domain;
+                  outside_boxes.intersectBoxes(own_region);
+
+                  for (lb=outside_boxes.listStart(); lb; lb++) {
+                     box_lo = tbox::MathUtilities<int>::Max(box_lo,
+                                                            lb().upper(id)+1);
+                  }
+               }
+            }
+
             // Test whether upper end of ghost box extends outside domain
             test_region = test_ghost_box;
             test_region.lower(id) = box.upper(id)+1;
@@ -556,6 +580,28 @@ template<int DIM> bool BoxUtilities<DIM>::extendBoxToDomainBoundary(
             int box_hi = box.upper(id);
             for (lb=outside_boxes.listStart(); lb; lb++) {
                box_hi = tbox::MathUtilities<int>::Max(box_hi, lb().lower(id)-1);
+            }
+
+            if (box_hi > box.upper(id)) {
+               Box<DIM> face_region = box;
+               face_region.lower(id) = box.upper(id);
+
+               BoxList<DIM> face_boxes(face_region);
+               face_boxes.intersectBoxes(domain);
+
+               for (typename BoxList<DIM>::Iterator fb(face_boxes); fb; fb++) {
+                  Box<DIM> own_region = fb();
+                  own_region.lower(id) = box.upper(id)+1;
+                  own_region.upper(id) = test_ghost_box.upper(id);
+
+                  outside_boxes = outside_domain;
+                  outside_boxes.intersectBoxes(own_region);
+
+                  for (lb=outside_boxes.listStart(); lb; lb++) {
+                     box_hi = tbox::MathUtilities<int>::Min(box_hi,
+                                                            lb().lower(id)-1);
+                  }
+               }
             }
 
             if (!out_val) {
