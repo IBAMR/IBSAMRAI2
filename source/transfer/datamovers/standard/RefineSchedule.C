@@ -27,7 +27,10 @@
 #include "tbox/TimerManager.h"
 #include "tbox/Utilities.h"
 #include "tbox/MathUtilities.h"
+#include "tbox/SAMRAI_MPI.h"
 #include "RefinePatchStrategy.h"
+
+#include <vector>
 
 
 namespace SAMRAI {
@@ -139,6 +142,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_refine_patch_strategy     = patch_strategy;
 
    d_number_refine_items = 0;
+   d_unfilled_boxes_local_only = false;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
    setRefineItems(refine_classes);
@@ -270,6 +274,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_refine_patch_strategy     = patch_strategy;
 
    d_number_refine_items = 0;
+   d_unfilled_boxes_local_only = false;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
    setRefineItems(refine_classes);
@@ -387,6 +392,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_refine_patch_strategy     = patch_strategy;
 
    d_number_refine_items = 0;
+   d_unfilled_boxes_local_only = false;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
    setRefineItems(refine_classes);
@@ -559,6 +565,7 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
    const int dst_npatches = d_dst_level->getNumberOfPatches();
    tbox::Array< xfer::FillBoxSet<DIM> > unfilled_boxes(dst_npatches);
 
+   d_unfilled_boxes_local_only = false;
    if ( !src_level.isNull() && !skip_generate_schedule ) {
 
       t_gen_comm_sched->start();
@@ -636,6 +643,24 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 	 }
       }
 
+   }
+
+   /*
+    * Every processor needs the unfilled boxes of every patch to build the
+    * same coarse level, and the BOX_TREE schedule generation computes them
+    * only for local patches.  The other generation methods, and no
+    * generation, leave every processor with them all.  Without a coarser
+    * level nothing is gathered, so only the processors that own unfilled
+    * boxes reach the error below; it aborts the job all the same.
+    */
+   if (d_unfilled_boxes_local_only && next_coarser_level >= 0) {
+      gatherUnfilledBoxes(unfilled_boxes, src_level);
+      need_to_fill = false;
+      for (int p = 0; p < dst_npatches; p++) {
+	 if (unfilled_boxes[p].getNumberOfBoxes() > 0) {
+	    need_to_fill = true;
+	 }
+      }
    }
 
    /*
@@ -839,6 +864,175 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 
    }
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Replace the unfilled boxes of the remote patches of the destination   *
+* level with those their owners computed.  Each processor sends a      *
+* header, the number of words that follow, and, for each local patch    *
+* with unfilled boxes, the patch number, the number of boxes, and the   *
+* boxes in order.  The header fingerprints the schedule: the number of  *
+* destination patches, the numbers of the destination and source        *
+* levels, the number of source patches, the number of refine items, a   *
+* hash of the items, and a hash of the ghost widths.  Every processor   *
+* compares each header with its own, so processors that construct       *
+* different schedules, or the same schedules in a different order, stop *
+* with an error that names the first field that differs.  A schedule   *
+* that agrees in every field of the fingerprint but differs elsewhere   *
+* is not detected.  The patch numbers only guard the parsing of the     *
+* buffer.                                                               *
+*                                                                       *
+*************************************************************************
+*/
+
+namespace {
+
+inline unsigned int refineScheduleHash(unsigned int h, int value)
+{
+   return h * 1000003u + static_cast<unsigned int>(value) + 1u;
+}
+
+}
+
+template<int DIM> void RefineSchedule<DIM>::gatherUnfilledBoxes(
+   tbox::Array< xfer::FillBoxSet<DIM> >& unfilled_boxes,
+   const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const
+{
+   if (tbox::SAMRAI_MPI::getNodes() == 1) {
+      return;
+   }
+
+   const hier::ProcessorMapping& mapping = d_dst_level->getProcessorMapping();
+   const int npatches = unfilled_boxes.getSize();
+
+   unsigned int item_hash = 0;
+   for (int i = 0; i < d_number_refine_items; i++) {
+      const typename xfer::RefineClasses<DIM>::Data& item = *d_refine_items[i];
+      item_hash = refineScheduleHash(item_hash, item.d_dst);
+      item_hash = refineScheduleHash(item_hash, item.d_src);
+      item_hash = refineScheduleHash(item_hash, item.d_src_told);
+      item_hash = refineScheduleHash(item_hash, item.d_src_tnew);
+      item_hash = refineScheduleHash(item_hash, item.d_scratch);
+      item_hash = refineScheduleHash(item_hash, item.d_tag);
+      item_hash = refineScheduleHash(item_hash, item.d_fine_bdry_reps_var ? 1 : 0);
+      item_hash = refineScheduleHash(item_hash, item.d_time_interpolate ? 1 : 0);
+   }
+   unsigned int ghost_hash = 0;
+   for (int d = 0; d < DIM; d++) {
+      ghost_hash = refineScheduleHash(ghost_hash, d_boundary_fill_ghost_width(d));
+      ghost_hash = refineScheduleHash(ghost_hash, d_max_stencil_gcw(d));
+   }
+
+   /*
+    * Header words.  Word 1, the number of words after the header, is not
+    * part of the fingerprint; the others are.
+    */
+   const int HEADER = 8;
+   const char* const header_names[HEADER] = {
+      "number of destination patches",
+      "",
+      "destination level number",
+      "source level number",
+      "number of source patches",
+      "number of refine items",
+      "hash of the refine items",
+      "hash of the ghost widths"};
+
+   std::vector<int> local(HEADER);
+   local[0] = npatches;
+   local[2] = d_dst_level->getLevelNumber();
+   local[3] = src_level.isNull() ? -1 : src_level->getLevelNumber();
+   local[4] = src_level.isNull() ? -1 : src_level->getNumberOfPatches();
+   local[5] = d_number_refine_items;
+   local[6] = static_cast<int>(item_hash);
+   local[7] = static_cast<int>(ghost_hash);
+   for (int p = 0; p < npatches; p++) {
+      if (!mapping.isMappingLocal(p)) {
+#ifdef DEBUG_CHECK_ASSERTIONS
+	 TBOX_ASSERT(unfilled_boxes[p].getNumberOfBoxes() == 0);
+#endif
+	 continue;
+      }
+      const hier::BoxList<DIM>& boxes = unfilled_boxes[p].getBoxList();
+      if (boxes.getNumberOfItems() == 0) {
+	 continue;
+      }
+      local.push_back(p);
+      local.push_back(boxes.getNumberOfItems());
+      for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+	 for (int d = 0; d < DIM; d++) {
+	    local.push_back(b().lower(d));
+	 }
+	 for (int d = 0; d < DIM; d++) {
+	    local.push_back(b().upper(d));
+	 }
+      }
+   }
+   local[1] = static_cast<int>(local.size()) - HEADER;
+
+   const int local_size = static_cast<int>(local.size());
+   const int all_size = tbox::SAMRAI_MPI::sumReduction(local_size);
+   std::vector<int> all(all_size);
+   tbox::SAMRAI_MPI::allGather(&local[0], local_size, &all[0], all_size);
+
+   /*
+    * The blocks come in rank order.
+    */
+   int block = 0;
+   int i = 0;
+   while (i < all_size) {
+      if (i + HEADER > all_size || all[i + 1] < 0 ||
+          i + HEADER + all[i + 1] > all_size) {
+	 TBOX_ERROR("RefineSchedule::gatherUnfilledBoxes():  processors "
+		    << "constructed different schedules.\n"
+		    << "Schedules that fill from coarser levels must be "
+		    << "constructed on every processor, in the same order."
+		    << std::endl);
+      }
+      for (int w = 0; w < HEADER; w++) {
+	 if (w != 1 && all[i + w] != local[w]) {
+	    TBOX_ERROR("RefineSchedule::gatherUnfilledBoxes():  processor "
+		       << tbox::SAMRAI_MPI::getRank() << " and processor "
+		       << block << " constructed different schedules: the "
+		       << header_names[w] << " is " << local[w] << " and "
+		       << all[i + w] << ".\n"
+		       << "Schedules that fill from coarser levels must be "
+		       << "constructed on every processor, in the same order."
+		       << std::endl);
+	 }
+      }
+      const int end = i + HEADER + all[i + 1];
+      i += HEADER;
+      while (i < end) {
+	 const int p = all[i++];
+	 const int nboxes = all[i++];
+	 if (p < 0 || p >= npatches || nboxes < 0 ||
+	     i + 2 * DIM * nboxes > end) {
+	    TBOX_ERROR("RefineSchedule::gatherUnfilledBoxes():  processors "
+		       << "constructed different schedules.\n"
+		       << "Schedules that fill from coarser levels must be "
+		       << "constructed on every processor, in the same order."
+		       << std::endl);
+	 }
+	 hier::BoxList<DIM> boxes;
+	 for (int k = 0; k < nboxes; k++) {
+	    hier::Box<DIM> box;
+	    for (int d = 0; d < DIM; d++) {
+	       box.lower(d) = all[i++];
+	    }
+	    for (int d = 0; d < DIM; d++) {
+	       box.upper(d) = all[i++];
+	    }
+	    boxes.appendItem(box);
+	 }
+	 if (!mapping.isMappingLocal(p)) {
+	    unfilled_boxes[p].resetFillBoxes(boxes);
+	 }
+      }
+      block++;
+   }
 }
 
 /*
@@ -1377,7 +1571,8 @@ template<int DIM> void RefineSchedule<DIM>::refineScratchData() const
 *                                                                       *
 * The resulting transactions will only fill the regions of intersection *
 * between the fill_boxes and destination level boxes.  The remaining    *
-* box regions are returned in unfilled_boxes.                           *
+* box regions are returned in unfilled_boxes; the BOX_TREE method sets  *
+* them only for local destination patches.                              *
 *                                                                       *
 * This main schedule generation routine which passes control to one     *
 * of the algorithmic variations below based on boolean parameters set   *
@@ -1633,7 +1828,15 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
 
    tbox::Pointer< hier::BoxTree<DIM> > box_tree = src_level->getBoxTree();
 
+   /*
+    * Only the unfilled boxes of local patches are computed here;
+    * finishScheduleConstruction() gathers those of the other patches.
+    */
+   d_unfilled_boxes_local_only = true;
    for (int dp = 0; dp < dst_npatches; dp++) {
+      if (!dst_mapping.isMappingLocal(dp)) {
+	 continue;
+      }
       unfilled_boxes[dp] = fill_boxes[dp];
       box_tree->removeIntersections(unfilled_boxes[dp].getBoxListToChange());
    }
@@ -1643,7 +1846,37 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
    hier::IntVector<DIM> dst_growth(max_gcw);
 
+   /*
+    * Find the pairs of remote destination and local source from the local
+    * sources.  The loop below adds their transactions in the order
+    * (destination, source) that a query for each destination gives.  A
+    * destination level outside the hierarchy, such as a temporary coarse
+    * level, has no tree to reuse, so its remote destinations are queried
+    * one by one instead.
+    */
+   const bool find_remote_pairs =
+      tbox::SAMRAI_MPI::getNodes() > 1 && dst_level->inHierarchy();
+   std::vector< std::pair<int,int> > remote_pairs;
+   if (find_remote_pairs) {
+      box_tree->findRemoteOverlapPairs(remote_pairs, *dst_level->getBoxTree(),
+				       dst_growth);
+   }
+   std::size_t next_pair = 0;
+
    for (int dp = 0; dp < dst_npatches; dp++) {
+
+      if (find_remote_pairs && !dst_mapping.isMappingLocal(dp)) {
+	 for ( ; next_pair < remote_pairs.size() &&
+		 remote_pairs[next_pair].first == dp; ++next_pair) {
+	    constructScheduleTransactions(fine_priority_schedule,
+					  coarse_priority_schedule,
+					  fill_boxes[dp].getBoxList(),
+					  dst_level, dp,
+					  src_level, remote_pairs[next_pair].second,
+					  use_time_interpolation);
+	 }
+	 continue;
+      }
 
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
@@ -1673,6 +1906,10 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
       } // loop over source patches
 
    } // loop over destination patches
+
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(next_pair == remote_pairs.size());
+#endif
 
    t_gen_sched_box_tree->stop();
 
