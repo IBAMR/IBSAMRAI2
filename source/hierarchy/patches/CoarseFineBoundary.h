@@ -15,6 +15,7 @@
 #include "tbox/DescribedClass.h"
 #include "tbox/Array.h"
 #include "BoundaryBox.h"
+#include "BoxTree.h"
 #include "MultiblockPatchHierarchy.h"
 #include "PatchHierarchy.h"
 #include "PatchLevel.h"
@@ -277,23 +278,16 @@ public:
 private:
 
    /*!
-    * @brief Take a set of boxes representing some domain and
-    * append to it the immediate periodic images of the boxes.
-    *
-    * If there is no periodic directions in the grid,
-    * there will be no change.
-    *
-    * The image boxes help form a virtual domain with which
-    * to trick the grid geometry object to compute the coarse-fine
-    * boundary instead of the physical boundary.
-    *
-    * @param boxes Box array to append to.  This function will
-    *        append the periodic image boxes to this array.
-    * @param shifts Periodic shifts.
+    * @brief Append to list the boxes of box that lie outside the physical
+    * domain and intersect a box of local_tree.  The physical domain is the
+    * boxes of level0 and their periodic images, refined by ratio.
     */
-   void addPeriodicImageBoxes(
-      BoxArray<DIM>& boxes,
-      const tbox::Array<tbox::List<IntVector<DIM> > >& shifts);
+   static void appendBoxesOutsideDomain(
+      BoxList<DIM>& list,
+      const Box<DIM>& box,
+      const PatchLevel<DIM>& level0,
+      const IntVector<DIM>& ratio,
+      const BoxTree<DIM>& local_tree);
 
    /*!
     * @brief Number of patches on the level for which coarse-fine
