@@ -20,6 +20,8 @@
 #include "OuternodeGeometry.h"
 #include "Patch.h"
 
+#include <typeinfo>
+
 #ifdef DEBUG_NO_INLINE
 #include "OuternodeDataFactory.I"
 #endif
@@ -168,6 +170,20 @@ bool OuternodeDataFactory<DIM,TYPE>::validCopyTo(
    return(valid_copy);
 }
 
+template <int DIM, class TYPE>
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory class.                                            *
+*                                                                       *
+*************************************************************************
+*/
+
+bool OuternodeDataFactory<DIM,TYPE>::hasSameDataTypeAndCentering(
+   const hier::PatchDataFactory<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
+}
 
 }
 }
