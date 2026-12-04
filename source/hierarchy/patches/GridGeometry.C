@@ -444,14 +444,21 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForLevel(
    int npatches = level.getNumberOfPatches(); 
 
    if (is_periodic) {
+      /*
+       * A patch within the ghost width of a periodic boundary needs its
+       * images, even if it does not touch the boundary: its ghost cells
+       * across the boundary lie in other patches' images, and other
+       * patches' ghost cells lie in its images.
+       */
+      IntVector<DIM> width(1);
+      width.max(level.getPatchDescriptor()->getMaxGhostWidth());
       for (int j = 0; j < npatches; j++) {
          shifts[j].clearItems();
-         if (level.patchTouchesPeriodicBoundary(j)) {
-            computeShiftsForPatch(shifts[j],
-                                  level.getBoxForPatch(j),
-                                  physical_domain,
-                                  periodic_shift);
-         }
+         computeShiftsForPatch(shifts[j],
+                               level.getBoxForPatch(j),
+                               physical_domain,
+                               periodic_shift,
+                               width);
       }
    } else {
       for (int k = 0; k < npatches; k++) {
@@ -473,7 +480,8 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForPatch(
    tbox::List< IntVector<DIM> >& shifts, 
    const Box<DIM>& box, 
    const BoxArray<DIM>& domain, 
-   const IntVector<DIM>& periodic_shift) const
+   const IntVector<DIM>& periodic_shift,
+   const IntVector<DIM>& width) const
 {
 
    int num_periodic_dirs = 0;
@@ -511,25 +519,24 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForPatch(
 
             if (need_to_test) {
 
+               // The layer of the given width beyond the box at loc.
                Box<DIM> border(box);
-               IntVector<DIM> border_shift(0);
 
                tbox::Array<bool> is_upper(codim);
                for (int j = 0; j < codim; j++) {
                   if (blut->isUpper(loc, codim, j)) {
-                     border.lower(dirs[j]) = box.upper(dirs[j]);
-                     border.upper(dirs[j]) = box.upper(dirs[j]);
-                     border_shift(dirs[j]) = 1;
+                     border.lower(dirs[j]) = box.upper(dirs[j]) + 1;
+                     border.upper(dirs[j]) =
+                        box.upper(dirs[j]) + width(dirs[j]);
                      is_upper[j] = true;
                   } else {
-                     border.lower(dirs[j]) = box.lower(dirs[j]);
-                     border.upper(dirs[j]) = box.lower(dirs[j]);
-                     border_shift(dirs[j]) = -1;
+                     border.lower(dirs[j]) =
+                        box.lower(dirs[j]) - width(dirs[j]);
+                     border.upper(dirs[j]) = box.lower(dirs[j]) - 1;
                      is_upper[j] = false;
                   }
                }
 
-               border.shift(border_shift);
                BoxList<DIM> border_list(border);
 
                border_list.removeIntersections(domain);
