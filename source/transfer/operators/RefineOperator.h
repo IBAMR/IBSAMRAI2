@@ -92,9 +92,11 @@ public:
 
    /**
     * Return the priority of this operator relative to other refinement
-    * operators.  The SAMRAI transfer routines guarantee that refinement
-    * using operators with lower priority will be performed before those
-    * with higher priority.
+    * operators.  Within one equivalence class of a refine schedule (see
+    * xfer::RefineClasses), refinement using operators with lower priority
+    * is performed before refinement using those with higher priority.
+    * Classes are refined in the order of their first registered item, so
+    * the order does not hold across classes.
     */
    virtual int getOperatorPriority() const = 0;
 

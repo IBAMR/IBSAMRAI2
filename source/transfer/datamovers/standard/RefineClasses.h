@@ -32,8 +32,9 @@ namespace SAMRAI {
  * RefineAlgorithm<DIM> classes to manage a set of refinement data items 
  * that describe interpatch communication of patch data on an AMR hierarchy.  
  * Specifically, this class organizes these items into equivalence clases.
- * Two items are equivalent if their source and destination data represent 
- * the same data types and have the same ghost cell widths, respectively.
+ * Two items are equivalent if their source data, their destination data and
+ * their scratch data have the same box geometries and ghost cell widths, and
+ * their variable fill patterns compute the same overlaps.
  */
 
 template<int DIM> class RefineClasses : public tbox::DescribedClass
@@ -103,9 +104,11 @@ public:
    /**
     * Insert a data item into the refine data list for the proper 
     * equivalence class.  Items are inserted in order of operator
-    * priority so that communication algorithms apply refinement operators
-    * with the lowest numerical priority before those with higher numerical
-    * priority.
+    * priority within their class, so that communication algorithms apply,
+    * within each class, refinement operators with the lowest numerical
+    * priority before those with higher numerical priority.  Classes are
+    * numbered in the order of their first item, and the order does not
+    * hold across classes.
     *
     * If a null patch descriptor argument is passed (or ommitted), the descriptor
     * associated with the variable database Singleton object will be used to 
@@ -168,10 +171,11 @@ private:
       tbox::Pointer< hier::PatchDescriptor<DIM> > pd) const;
 
    /*
-    * Function to compare destination and source pair in data item to previously
-    * registered pairs, to determine if they are equivalent to an operation
-    * already registered with this algorithm.  Equivalence is defined as
-    * representing the same data type and having the same ghost cell widths.
+    * Function to compare the destination, source and scratch data in a data
+    * item with those of previously registered items, to determine if they
+    * are equivalent to an operation already registered with this algorithm.
+    * Equivalence is defined as having the same box geometries and ghost cell
+    * widths, with fill patterns that compute the same overlaps.
     * If the operation is equivalence to an equivalence class that has
     * been previously found, an integer identifier for that equivalence
     * class is returned.  If not it returns -1, an invalid equivalence index.
@@ -180,6 +184,14 @@ private:
       const typename RefineClasses<DIM>::Data& data,
       tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
                    (hier::PatchDescriptor<DIM>*)NULL) const;
+
+   /*
+    * Function to determine whether two variable fill patterns compute the
+    * same overlaps.  A null fill pattern matches only another null one.
+    */
+   bool fillPatternsMatch(
+      const tbox::Pointer< VariableFillPattern<DIM> >& pattern1,
+      const tbox::Pointer< VariableFillPattern<DIM> >& pattern2) const;
 
 #ifdef LACKS_NAMESPACE_IN_DECLARE
    tbox::Array< tbox::List<Data> > d_refine_equivalence_classes;

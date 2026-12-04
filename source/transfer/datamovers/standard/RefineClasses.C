@@ -395,6 +395,11 @@ template<int DIM> bool RefineClasses<DIM>::checkConsistency(
                   }
                }
 
+               if (items_match) {
+                  items_match = fillPatternsMatch(myli().d_var_fill_pattern,
+                                                  testli().d_var_fill_pattern);
+               }
+
                myli++;
                testli++;
 
@@ -436,7 +441,7 @@ template<int DIM> bool RefineClasses<DIM>::checkPatchDataItemConsistency(
       tbox::Pointer< hier::PatchDataFactory<DIM> > pdf2 =
          pd->getPatchDataFactory(item_id2);
 
-      items_match = ( typeid(*pdf1) == typeid(*pdf2) );
+      items_match = pdf1->hasSameBoxGeometries(*pdf2);
 
       if (items_match) {
          items_match = ( pdf1->getGhostCellWidth() ==
@@ -473,14 +478,18 @@ template<int DIM> int RefineClasses<DIM>::getEquivalenceClassIndex(
 
    int dst_id = data.d_dst;
    int src_id = data.d_src;
+   int scratch_id = data.d_scratch;
 
    tbox::Pointer< hier::PatchDataFactory<DIM> > dst_pdf =
       pd->getPatchDataFactory(dst_id);
    tbox::Pointer< hier::PatchDataFactory<DIM> > src_pdf =
       pd->getPatchDataFactory(src_id);
+   tbox::Pointer< hier::PatchDataFactory<DIM> > scratch_pdf =
+      pd->getPatchDataFactory(scratch_id);
 
    hier::IntVector<DIM> dst_ghosts = dst_pdf->getGhostCellWidth();
    hier::IntVector<DIM> src_ghosts = src_pdf->getGhostCellWidth();
+   hier::IntVector<DIM> scratch_ghosts = scratch_pdf->getGhostCellWidth();
 
    int num_equiv_classes = d_refine_equivalence_classes.getSize();
    bool equiv_found = false;
@@ -489,6 +498,7 @@ template<int DIM> int RefineClasses<DIM>::getEquivalenceClassIndex(
 
       bool dst_equiv = false;
       bool src_equiv = false;
+      bool scratch_equiv = false;
 
       const typename RefineClasses<DIM>::Data& class_rep = getClassRepresentative(nl);
 
@@ -502,34 +512,50 @@ template<int DIM> int RefineClasses<DIM>::getEquivalenceClassIndex(
        * Check if destinations are equivalent
        */
       if ((dst_ghosts == rep_dst_ghosts) &&
-          (typeid(*dst_pdf) == typeid(*rep_dst_pdf))) {
+          dst_pdf->hasSameBoxGeometries(*rep_dst_pdf)) {
          dst_equiv = true;
       }
 
       /*
-       * If src_id and dst_id are the same, there is nothing more to check.
-       * Otherwise, if destinations were equivalent, check if sources
-       * are equivalent.
+       * If destinations were equivalent, check if sources are equivalent
+       * to that of the class representative.
        */
-      if (dst_id == src_id) {
-         src_equiv = dst_equiv;
-      } else if (dst_equiv) {
+      if (dst_equiv) {
          int rep_src_id = class_rep.d_src;
          tbox::Pointer< hier::PatchDataFactory<DIM> > rep_src_pdf =
             pd->getPatchDataFactory(rep_src_id);
          hier::IntVector<DIM> rep_src_ghosts =
             rep_src_pdf->getGhostCellWidth();
          if ((src_ghosts == rep_src_ghosts) &&
-             (typeid(*src_pdf) == typeid(*rep_src_pdf))) {
+             src_pdf->hasSameBoxGeometries(*rep_src_pdf)) {
             src_equiv = true;
          }
       }
 
       /*
-       * If destinations and sources are both equivalent, exit loop
-       * and set return value to identify current equivalence class id.
+       * If sources were equivalent, check if scratch data are equivalent
+       * to those of the class representative.
        */
-      if (dst_equiv && src_equiv) {
+      if (src_equiv) {
+         int rep_scratch_id = class_rep.d_scratch;
+         tbox::Pointer< hier::PatchDataFactory<DIM> > rep_scratch_pdf =
+            pd->getPatchDataFactory(rep_scratch_id);
+         hier::IntVector<DIM> rep_scratch_ghosts =
+            rep_scratch_pdf->getGhostCellWidth();
+         if ((scratch_ghosts == rep_scratch_ghosts) &&
+             scratch_pdf->hasSameBoxGeometries(*rep_scratch_pdf)) {
+            scratch_equiv = true;
+         }
+      }
+
+      /*
+       * If destinations, sources, scratch data and fill patterns are all
+       * equivalent, exit loop and set return value to identify current
+       * equivalence class id.
+       */
+      if (dst_equiv && src_equiv && scratch_equiv &&
+          fillPatternsMatch(data.d_var_fill_pattern,
+                            class_rep.d_var_fill_pattern)) {
          eq_index = nl;
          equiv_found = true;
       }
@@ -540,6 +566,26 @@ template<int DIM> int RefineClasses<DIM>::getEquivalenceClassIndex(
 
    return (eq_index);
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Private member function to determine whether two variable fill        *
+* patterns compute the same overlaps.  A null fill pattern matches only *
+* another null one.                                                     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool RefineClasses<DIM>::fillPatternsMatch(
+   const tbox::Pointer< VariableFillPattern<DIM> >& pattern1,
+   const tbox::Pointer< VariableFillPattern<DIM> >& pattern2) const
+{
+   if (pattern1.isNull() || pattern2.isNull()) {
+      return(pattern1.isNull() && pattern2.isNull());
+   }
+   return(pattern1->computesSameOverlapsAs(*pattern2));
 }
 
 /*
