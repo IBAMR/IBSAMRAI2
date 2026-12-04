@@ -17,8 +17,11 @@
 #include <iostream>
 #endif
 
+#include <vector>
+
 #include "tbox/Array.h"
 #include "BoxList.h"
+#include "BoxOverlap.h"
 #include "ComponentSelector.h"
 #include "IntVector.h"
 #include "PatchHierarchy.h"
@@ -372,6 +375,17 @@ private:
     */
    void refineScratchData() const;
 
+   /*
+    * Find the data on destination patch borders that refineScratchData()
+    * keeps when filling in place.
+    */
+   void findFineBorderData();
+
+   /*
+    * Return the patch data of entry i of d_fine_border_data.
+    */
+   hier::PatchData<DIM>* getFineBorderData(size_t i) const;
+
    /*!
     * @brief Main schedule generation routine which passes control
     * to one of the algorithmic variations based on value of
@@ -719,6 +733,29 @@ private:
     * This array has one entry for each local patch on the coarse patch level.
     */
    tbox::Array< xfer::FillBoxSet<DIM> > d_fine_fill_boxes;
+
+   /*!
+    * Data on the border of a destination patch that refining into the fine
+    * fill boxes also sets, for one refine item, from the item's own scratch
+    * data factory.
+    */
+   struct FineBorderData {
+      int d_dst_patch;
+      int d_refine_item;
+      tbox::Pointer< hier::BoxOverlap<DIM> > d_overlap;
+   };
+
+   /*!
+    * The data on destination patch borders that must be kept when filling
+    * in place.  This is empty unless the source and destination levels are
+    * the same.
+    */
+   std::vector<FineBorderData> d_fine_border_data;
+
+   /*!
+    * Whether the source level of this schedule is its destination level.
+    */
+   bool d_fills_in_place;
 
    /*!
     * Arrays for overlaps and source mask boxes used in
