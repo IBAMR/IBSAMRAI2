@@ -14,6 +14,8 @@
 
 #include "tbox/Utilities.h"
 
+#include <typeinfo>
+
 namespace SAMRAI {
     namespace xfer {
 
@@ -102,6 +104,20 @@ hier::IntVector<DIM>& BoxGeometryFillPattern<DIM>::getStencilWidth()
    return (s_stencil_width);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Compare the fill pattern class.                                       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool BoxGeometryFillPattern<DIM>::isSamePatternAs(
+   const VariableFillPattern<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
+}
 
 }
 }
