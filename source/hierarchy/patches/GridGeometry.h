@@ -20,6 +20,7 @@
 #include "BoundaryBox.h"
 #include "BoxArray.h"
 #include "BoxList.h"
+#include "BoxTree.h"
 #include "IntVector.h"
 #include "Patch.h"
 #include "PatchDescriptor.h"
@@ -317,6 +318,21 @@ public:
       const IntVector<DIM> &periodic_shift) const;
 
 private:
+
+   /*!
+    * @brief Same as getBoundaryBoxes(), but domain_list contains the
+    * domain boxes already grown by periodic_shift.  It may omit the boxes
+    * that do not intersect box grown by max(1, ghosts); the rest must be in
+    * the same order as in the full domain list.  boundaries points to DIM
+    * consecutive arrays, which receive the boundary boxes of codimension 1
+    * to DIM.
+    */
+   static void getBoundaryBoxesFromDomainList(
+      tbox::Array< BoundaryBox<DIM> >* boundaries,
+      const Box<DIM>& box,
+      const BoxList<DIM>& domain_list,
+      const IntVector<DIM>& ghosts,
+      const IntVector<DIM>& periodic_shift);
 
    /*!
     * @brief Check that the domain is valid for periodic boundary conditions
