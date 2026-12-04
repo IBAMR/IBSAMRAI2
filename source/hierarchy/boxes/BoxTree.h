@@ -13,7 +13,7 @@
 #include "SAMRAI_config.h"
 
 #include <stdlib.h>
-#include <utility>
+#include <cstdint>
 #include <vector>
 
 #include "Box.h"
@@ -40,20 +40,29 @@ namespace SAMRAI {
  * of O(n log(n)).
  *
  * The constructor builds the tree only to fix the order in which queries
- * list boxes.  The queries use a bin index of the boxes and their periodic
- * images, so their cost usually grows with the number of boxes near the
- * query box rather than with n.  The queries return the same results, in
- * the same order, as a search of the tree.
+ * list boxes.  The queries search an index of the boxes and their periodic
+ * images instead, and return the same results, in the same order, as a
+ * search of the tree.
  *
- * The index sorts the boxes by size into classes whose bins grow by
- * factors of two from the smallest box extent in each direction, so each
- * box meets at most 2^DIM bins of its class.  A class stores every bin of
- * its bounding box if there are at most twice as many bins as entries,
- * and otherwise only its B occupied bins, in a sorted list.  In each class
- * a query visits the bins its range covers, at most (query extent / bin
- * size + 1)^DIM, and in a sparse class never more than its occupied bins,
- * at a cost of log B per bin for a sorted list, and tests the boxes of
- * those bins.  Up to 32 boxes and images are scanned instead.
+ * The index is a bounding box hierarchy.  Each node holds the bounding box
+ * of the boxes and images below it and has up to eight children, made by
+ * cutting its entries in two three times.  Each cut lies between two
+ * values of the box centers in one direction, with at least a quarter of
+ * the entries on each side: the direction in which the centers spread the
+ * most, or else the next one that allows such a cut.  If no direction
+ * allows one, because too many entries share a center in every direction,
+ * the cut divides the entries that share the center in the direction of
+ * most spread by entry number.  A leaf holds at most four entries, and an
+ * index of up to 32 boxes and images is a single leaf.  A query descends
+ * into the nodes whose bounding boxes it intersects, takes every entry of
+ * a node it contains, and tests the entries of the leaves it reaches, so
+ * it needs no assumption about the sizes or aspect ratios of the boxes.
+ * It then sorts what it found into the order of the tree.
+ *
+ * The cost of a query grows with the number of boxes it finds and with
+ * the logarithm of n.  On a uniform grid, a bin index can find a single
+ * box faster.  The hierarchy is faster when the boxes are long and thin or
+ * leave much of the domain empty, which slow a bin index down.
  * 
  * Following construction, two types of operations are supported by the 
  * member functions findOverlapIndices() and findLocalOverlapIndices().  
@@ -220,20 +229,26 @@ private:
                                   bool find_local_overlaps) const;
 
    /*!
-    * @brief The bins of one size class.  Bin i holds the entries
-    * bin_entries[bin_start[i]..bin_start[i+1]).  A dense class has every
-    * bin of its bounding box; a sparse one has only its occupied bins, in
-    * bins, sorted by lessBin().
+    * @brief The lower and upper cells of a box in each direction.
     */
-   struct SizeClass
+   struct Bounds
    {
-      IntVector<DIM> bin_size;
-      Box<DIM> bounding_box;
-      IntVector<DIM> number_bins;
-      bool dense;
-      std::vector< IntVector<DIM> > bins;
-      std::vector<int> bin_start;
-      std::vector<int> bin_entries;
+      int lower[DIM];
+      int upper[DIM];
+   };
+
+   /*!
+    * @brief A node of the index: the bounds of the entries at positions
+    * [begin, end) of the leaf arrays, and its children, which are adjacent
+    * in d_nodes.  A leaf has no children.
+    */
+   struct Node
+   {
+      Bounds bounds;
+      int begin;
+      int end;
+      int first_child;
+      int number_children;
    };
 
    /*!
@@ -245,76 +260,104 @@ private:
       int min_length);
 
    /*!
-    * @brief Set entries to the entries that intersect region, in
-    * increasing order.
+    * @brief Set node n to hold the entries at positions [begin, end), with
+    * no children.
     */
-   void findEntries(const Box<DIM>& region, std::vector<int>& entries) const;
+   void setNode(int n, const std::vector<Bounds>& entry_bounds, int begin,
+                int end);
 
    /*!
-    * @brief Append to candidates the entries of size_class's bins that
-    * intersect region, and return the number of bins that contributed.
+    * @brief Unless node n is small enough to be a leaf, give it children,
+    * and split each of them in the same way.
     */
-   int findCandidates(const SizeClass& size_class, const Box<DIM>& region,
-                      std::vector<int>& candidates) const;
+   void splitNode(int n, const std::vector<Bounds>& entry_bounds);
 
    /*!
-    * @brief Return the position of bin in size_class, or -1 if a sparse
-    * class does not hold it.
+    * @brief Partition d_leaf_entries[begin, end) in two by the centers of
+    * their boxes and return the position of the cut.
     */
-   static int findBin(const SizeClass& size_class, const IntVector<DIM>& bin);
+   int splitEntries(const std::vector<Bounds>& entry_bounds, int begin,
+                    int end);
 
    /*!
-    * @brief Set lower and upper to the bins of size_class that region
-    * intersects, and return false if region misses its bounding box.
+    * @brief Look for a cut of d_leaf_entries[begin, end) between two
+    * values of the centers in direction d, and return its position, or -1
+    * if there is none.
     */
-   static bool getBinRange(const SizeClass& size_class,
-                           const Box<DIM>& region,
-                           IntVector<DIM>& lower, IntVector<DIM>& upper);
+   int cutBetweenCenters(const std::vector<Bounds>& entry_bounds, int begin,
+                         int end, int d, std::int64_t lowest,
+                         std::int64_t highest, int& undecided_begin,
+                         int& undecided_end);
 
    /*!
-    * @brief Return the number of bin in a dense size class.
+    * @brief Set positions to the positions in the leaf arrays of the
+    * entries that intersect region, in no particular order.
     */
-   static int denseBinNumber(const SizeClass& size_class,
-                             const IntVector<DIM>& bin);
+   void findPositions(const Box<DIM>& region,
+                      std::vector<int>& positions) const;
 
    /*!
-    * @brief Order bins by their last index first, as dense bin numbers are.
+    * @brief Sort values, which are not negative, and remove repeats.
     */
-   static bool lessBin(const IntVector<DIM>& a, const IntVector<DIM>& b);
+   static void sortDistinct(std::vector<int>& values);
 
    /*!
-    * @brief Order (bin, entry) pairs by bin, then by entry.
+    * @brief Return the position of the lowest set bit of bits, which is
+    * not zero.
     */
-   static bool lessEntry(const std::pair< IntVector<DIM>, int >& a,
-                         const std::pair< IntVector<DIM>, int >& b);
+   static int lowestBit(unsigned long long bits);
 
    /*!
-    * @brief Advance bin through lower to upper, first index fastest, and
-    * return false after the last bin.
+    * @brief Set bounds to the bounds of box.
     */
-   static bool nextBin(IntVector<DIM>& bin, const IntVector<DIM>& lower,
-                       const IntVector<DIM>& upper);
+   static void setBounds(Bounds& bounds, const Box<DIM>& box);
 
    /*!
-    * @brief Up to this many entries are scanned instead of binned.
+    * @brief Return twice the center of bounds in direction d.
     */
-   static const int s_max_scanned_entries = 32;
+   static std::int64_t center(const Bounds& bounds, int d);
 
    /*!
-    * @brief The entries: the boxes and periodic images of the tree, in
-    * the order in which the tree lists them, and for each its index in
-    * d_boxes and its owner.
+    * @brief Return whether a and b share a cell.
     */
-   std::vector< Box<DIM> > d_entry_boxes;
-   std::vector<int> d_entry_indices;
-   std::vector<int> d_entry_owners;
+   static bool intersects(const Bounds& a, const Bounds& b);
 
    /*!
-    * @brief The bin index of the entries, used when there are more than
-    * s_max_scanned_entries.
+    * @brief Return whether a holds every cell of b.
     */
-   bool d_use_bins;
-   std::vector<SizeClass> d_size_classes;
+   static bool contains(const Bounds& a, const Bounds& b);
+
+   /*!
+    * @brief An index of up to this many entries is a single leaf.
+    */
+   static const int s_max_single_leaf_entries = 32;
+
+   /*!
+    * @brief Any other leaf of the index holds at most this many entries.
+    */
+   static const int s_max_leaf_entries = 4;
+
+   /*!
+    * @brief A node of the index cuts its entries in two this many times,
+    * so it has up to 2^s_split_levels children.
+    */
+   static const int s_split_levels = 3;
+
+   /*!
+    * @brief The index, which holds the nonempty entries.  The entries are
+    * the boxes and periodic images of the tree, numbered in the order in
+    * which the tree lists them.  The nodes come root first.  The leaf
+    * arrays hold, in the order of the leaves, each entry's number, bounds,
+    * index in d_boxes, and owner (only when there is a processor mapping).
+    * d_entry_positions holds each entry's position in the leaf arrays, or
+    * -1 if its box is empty.
+    */
+   std::vector<Node> d_nodes;
+   std::vector<int> d_leaf_entries;
+   std::vector<Bounds> d_leaf_bounds;
+   std::vector<int> d_leaf_indices;
+   std::vector<int> d_leaf_owners;
+   std::vector<int> d_entry_positions;
 
    BoxArray<DIM> d_boxes;
 

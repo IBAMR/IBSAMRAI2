@@ -13,12 +13,12 @@
 #include "BoxTree.h"
 #include "BoxGraphUtilities.h"
 #include "tbox/SAMRAI_MPI.h"
-#include "tbox/MathUtilities.h"
 #include "tbox/Utilities.h"
 
 #include <algorithm>
 #include <iostream>
 #include <iomanip>
+#include <numeric>
 
 // Ignore incorrect Intel warning
 #ifdef __INTEL_COMPILER
@@ -146,18 +146,23 @@ template<int DIM> void BoxTree<DIM>::privateFindOverlapIndices(
    const Box<DIM>& box,
    bool find_local_overlaps) const
 {
-   std::vector<int> entries;
-   findEntries(box, entries);
+   /*
+    * Each thread keeps its list between queries, so that a query usually
+    * needs no new memory.
+    */
+   static thread_local std::vector<int> found;
+   findPositions(box, found);
 
-   std::vector<int> found;
-   found.reserve(entries.size());
-   for (std::size_t e = 0; e < entries.size(); ++e) {
-      if (!find_local_overlaps || d_entry_owners[entries[e]] == d_rank) {
-         found.push_back(d_entry_indices[entries[e]]);
+   // Replace the positions by the indices of their entries, in place.
+   std::size_t number_found = 0;
+   for (std::size_t f = 0; f < found.size(); ++f) {
+      const int position = found[f];
+      if (!find_local_overlaps || d_leaf_owners[position] == d_rank) {
+         found[number_found++] = d_leaf_indices[position];
       }
    }
-   std::sort(found.begin(), found.end());
-   found.erase(std::unique(found.begin(), found.end()), found.end());
+   found.resize(number_found);
+   sortDistinct(found);
 
    indices.setNull();
    indices.resizeArray(static_cast<int>(found.size()));
@@ -179,10 +184,29 @@ template<int DIM> void BoxTree<DIM>::findOverlapBoxes(
    const Box<DIM>& box) const
 {
    overlap_boxes.clearItems();
-   std::vector<int> entries;
-   findEntries(box, entries);
-   for (std::size_t e = 0; e < entries.size(); ++e) {
-      overlap_boxes.appendItem(d_entry_boxes[entries[e]]);
+   // As in privateFindOverlapIndices(), each thread keeps its list.
+   static thread_local std::vector<int> found;
+   findPositions(box, found);
+
+   /*
+    * Replace the positions by their entries and sort those, unless the
+    * index is a single leaf, whose entries are found in order.  Then build
+    * each box from the bounds the search has just read.
+    */
+   for (std::size_t f = 0; f < found.size(); ++f) {
+      found[f] = d_leaf_entries[found[f]];
+   }
+   if (d_nodes.size() > 1) {
+      sortDistinct(found);
+   }
+   Box<DIM> overlap_box;
+   for (std::size_t f = 0; f < found.size(); ++f) {
+      const Bounds& bounds = d_leaf_bounds[d_entry_positions[found[f]]];
+      for (int d = 0; d < DIM; ++d) {
+         overlap_box.lower(d) = bounds.lower[d];
+         overlap_box.upper(d) = bounds.upper[d];
+      }
+      overlap_boxes.appendItem(overlap_box);
    }
 }
 
@@ -249,17 +273,19 @@ template<int DIM> void BoxTree<DIM>::removeIntersections(BoxList<DIM>& fragments
 
 
 /*
- * Build the tree only to list the triples in the order of its queries, and
- * index them in that order.  Size class l holds the entries no larger than
- * base * 2^l in every direction and larger than base * 2^(l-1) in some;
- * base(d) is the smallest extent in d.
+ *************************************************************************
+ *
+ * Build the tree only to number the triples in the order of its queries,
+ * and index them in a bounding box hierarchy.
+ *
+ *************************************************************************
  */
+
 template<int DIM> void BoxTree<DIM>::buildIndex(
    const tbox::Array<typename BoxTreeNode<DIM>::Triple>& box_triples,
    int min_length)
 {
    d_rank = tbox::SAMRAI_MPI::getRank();
-   d_use_bins = false;
    std::vector<typename BoxTreeNode<DIM>::Triple> triples;
    triples.reserve(box_triples.size());
    {
@@ -267,296 +293,476 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
       tree.appendTriplesInQueryOrder(triples);
    }
 
-   d_entry_boxes.reserve(triples.size());
-   d_entry_indices.reserve(triples.size());
-   d_entry_owners.reserve(triples.size());
-   for (std::size_t i = 0; i < triples.size(); ++i) {
-      d_entry_boxes.push_back(triples[i].box);
-      d_entry_indices.push_back(triples[i].idx);
-      d_entry_owners.push_back(triples[i].owner);
+   /*
+    * The build partitions d_leaf_entries in place, so that the entries of
+    * each node are adjacent.
+    */
+   const int num_entries = static_cast<int>(triples.size());
+   std::vector<Bounds> entry_bounds(num_entries);
+   d_leaf_entries.reserve(num_entries);
+   for (int i = 0; i < num_entries; ++i) {
+      if (!triples[i].box.empty()) {
+         setBounds(entry_bounds[i], triples[i].box);
+         d_leaf_entries.push_back(i);
+      }
    }
-
-   const int num_entries = static_cast<int>(d_entry_boxes.size());
-   if (num_entries <= s_max_scanned_entries) {
+   const int num_indexed = static_cast<int>(d_leaf_entries.size());
+   d_entry_positions.assign(num_entries, -1);
+   if (num_indexed == 0) {
       return;
    }
 
-   IntVector<DIM> base(0);
-   bool have_box = false;
-   for (int i = 0; i < num_entries; ++i) {
-      if (!d_entry_boxes[i].empty()) {
-         if (!have_box) {
-            base = d_entry_boxes[i].numberCells();
-            have_box = true;
-         } else {
-            base.min(d_entry_boxes[i].numberCells());
-         }
+   /*
+    * A uniform layout needs about 0.4 nodes per entry, and many equal
+    * boxes need up to 0.6.
+    */
+   d_nodes.reserve(num_indexed / 2 + 1);
+   d_nodes.push_back(Node());
+   setNode(0, entry_bounds, 0, num_indexed);
+   if (num_indexed > s_max_single_leaf_entries) {
+      splitNode(0, entry_bounds);
+   }
+   d_nodes.shrink_to_fit();
+
+   /*
+    * List the entries of each leaf in increasing order, so that a query
+    * finds them nearly sorted, and fill in the other leaf arrays in the
+    * same order.
+    */
+   for (std::size_t n = 0; n < d_nodes.size(); ++n) {
+      if (d_nodes[n].number_children == 0) {
+         std::sort(d_leaf_entries.begin() + d_nodes[n].begin,
+                   d_leaf_entries.begin() + d_nodes[n].end);
       }
    }
-   if (!have_box) {
+   d_leaf_bounds.resize(num_indexed);
+   d_leaf_indices.resize(num_indexed);
+   if (d_have_mapping) {
+      d_leaf_owners.resize(num_indexed);
+   }
+   for (int p = 0; p < num_indexed; ++p) {
+      const int entry = d_leaf_entries[p];
+      d_leaf_bounds[p] = entry_bounds[entry];
+      d_leaf_indices[p] = triples[entry].idx;
+      if (d_have_mapping) {
+         d_leaf_owners[p] = triples[entry].owner;
+      }
+      d_entry_positions[entry] = p;
+   }
+}
+
+/*
+ * Set node n to hold the entries at positions [begin, end), with no
+ * children.
+ */
+template<int DIM> void BoxTree<DIM>::setNode(
+   int n,
+   const std::vector<Bounds>& entry_bounds,
+   int begin,
+   int end)
+{
+   Node& node = d_nodes[n];
+   node.begin = begin;
+   node.end = end;
+   node.first_child = 0;
+   node.number_children = 0;
+   node.bounds = entry_bounds[d_leaf_entries[begin]];
+   for (int e = begin + 1; e < end; ++e) {
+      const Bounds& bounds = entry_bounds[d_leaf_entries[e]];
+      for (int d = 0; d < DIM; ++d) {
+         node.bounds.lower[d] =
+            std::min(node.bounds.lower[d], bounds.lower[d]);
+         node.bounds.upper[d] =
+            std::max(node.bounds.upper[d], bounds.upper[d]);
+      }
+   }
+}
+
+/*
+ * Unless node n has at most s_max_leaf_entries, cut its entries in two
+ * s_split_levels times, cutting only parts larger than a leaf, and give
+ * node n a child for each part.  The children of a node are adjacent in
+ * d_nodes, so a query tests their bounds in turn.
+ */
+template<int DIM> void BoxTree<DIM>::splitNode(
+   int n,
+   const std::vector<Bounds>& entry_bounds)
+{
+   if (d_nodes[n].end - d_nodes[n].begin <= s_max_leaf_entries) {
       return;
    }
-
-   std::vector<int> class_of_entry(num_entries, -1);
-   int number_classes = 0;
-   for (int i = 0; i < num_entries; ++i) {
-      if (d_entry_boxes[i].empty()) {
-         continue;
-      }
-      int l = 0;
-      for (int d = 0; d < DIM; ++d) {
-         while ((static_cast<long>(base(d)) << l) <
-                d_entry_boxes[i].numberCells(d)) {
-            ++l;
+   int cuts[(1 << s_split_levels) + 1];
+   int number_cuts = 2;
+   cuts[0] = d_nodes[n].begin;
+   cuts[1] = d_nodes[n].end;
+   for (int level = 0; level < s_split_levels; ++level) {
+      int new_cuts[(1 << s_split_levels) + 1];
+      int number_new_cuts = 0;
+      for (int p = 0; p + 1 < number_cuts; ++p) {
+         const int begin = cuts[p];
+         const int end = cuts[p + 1];
+         new_cuts[number_new_cuts++] = begin;
+         if (end - begin > s_max_leaf_entries) {
+            new_cuts[number_new_cuts++] =
+               splitEntries(entry_bounds, begin, end);
          }
       }
-      class_of_entry[i] = l;
-      number_classes = tbox::MathUtilities<int>::Max(number_classes, l + 1);
+      new_cuts[number_new_cuts++] = cuts[number_cuts - 1];
+      std::copy(new_cuts, new_cuts + number_new_cuts, cuts);
+      number_cuts = number_new_cuts;
    }
 
-   std::vector< std::pair< IntVector<DIM>, int > > bin_entries;
-   for (int l = 0; l < number_classes; ++l) {
-      SizeClass size_class;
-      for (int i = 0; i < num_entries; ++i) {
-         if (class_of_entry[i] == l) {
-            size_class.bounding_box += d_entry_boxes[i];
-         }
-      }
-      if (size_class.bounding_box.empty()) {
-         continue;
-      }
-      double total_bins = 1.0;
+   const int first_child = static_cast<int>(d_nodes.size());
+   const int number_children = number_cuts - 1;
+   d_nodes[n].first_child = first_child;
+   d_nodes[n].number_children = number_children;
+   d_nodes.resize(first_child + number_children);
+   for (int c = 0; c < number_children; ++c) {
+      setNode(first_child + c, entry_bounds, cuts[c], cuts[c + 1]);
+   }
+   for (int c = 0; c < number_children; ++c) {
+      splitNode(first_child + c, entry_bounds);
+   }
+}
+
+/*
+ * Partition d_leaf_entries[begin, end) in two by the centers of their
+ * boxes and return the position of the cut, which leaves at least a
+ * quarter of the entries, and at least one, on each side.  The cut lies
+ * between two values of the centers in the direction in which they spread
+ * the most, or else in the next direction that allows such a cut, so that
+ * no center has entries on both sides, which would give the sides
+ * overlapping bounds.
+ */
+template<int DIM> int BoxTree<DIM>::splitEntries(
+   const std::vector<Bounds>& entry_bounds,
+   int begin,
+   int end)
+{
+   std::int64_t lowest[DIM], highest[DIM];
+   for (int d = 0; d < DIM; ++d) {
+      lowest[d] = highest[d] = center(entry_bounds[d_leaf_entries[begin]], d);
+   }
+   for (int e = begin + 1; e < end; ++e) {
+      const Bounds& bounds = entry_bounds[d_leaf_entries[e]];
       for (int d = 0; d < DIM; ++d) {
-         // A bin wider than the bounding box gives the same single bin.
-         const int extent = size_class.bounding_box.numberCells(d);
-         size_class.bin_size(d) = static_cast<int>(
-            std::min(static_cast<long>(base(d)) << l,
-                     static_cast<long>(extent)));
-         size_class.number_bins(d) =
-            (extent + size_class.bin_size(d) - 1) / size_class.bin_size(d);
-         total_bins *= size_class.number_bins(d);
+         const std::int64_t c = center(bounds, d);
+         lowest[d] = std::min(lowest[d], c);
+         highest[d] = std::max(highest[d], c);
       }
+   }
 
-      bin_entries.clear();
-      IntVector<DIM> lower(0), upper(0);
-      for (int i = 0; i < num_entries; ++i) {
-         if (class_of_entry[i] == l) {
-            getBinRange(size_class, d_entry_boxes[i], lower, upper);
-            IntVector<DIM> bin(lower);
-            do {
-               bin_entries.push_back(std::make_pair(bin, i));
-            } while (nextBin(bin, lower, upper));
+   // Order the directions by decreasing spread, ties by direction.
+   int directions[DIM];
+   for (int i = 0; i < DIM; ++i) {
+      directions[i] = i;
+      for (int j = i; j > 0; --j) {
+         const int d = directions[j];
+         const int e = directions[j - 1];
+         if (highest[d] - lowest[d] <= highest[e] - lowest[e]) {
+            break;
+         }
+         directions[j] = e;
+         directions[j - 1] = d;
+      }
+   }
+
+   int undecided_begin = begin;
+   int undecided_end = end;
+   for (int i = 0; i < DIM; ++i) {
+      const int d = directions[i];
+      const int cut = cutBetweenCenters(entry_bounds, begin, end, d,
+                                        lowest[d], highest[d],
+                                        undecided_begin, undecided_end);
+      if (cut >= 0) {
+         return cut;
+      }
+   }
+
+   /*
+    * No direction allows such a cut.  Find again, if another direction was
+    * tried since, the entries that share one center in the direction of
+    * most spread, at which a cut at either end of them leaves fewer than a
+    * quarter on one side.  Cut through them by entry number: as the
+    * numbers are distinct, the entries on each side do not depend on how
+    * std::nth_element() orders them.
+    */
+   if (DIM > 1) {
+      const int d = directions[0];
+      cutBetweenCenters(entry_bounds, begin, end, d, lowest[d], highest[d],
+                        undecided_begin, undecided_end);
+   }
+   const int middle = begin + (end - begin) / 2;
+   std::nth_element(d_leaf_entries.begin() + undecided_begin,
+                    d_leaf_entries.begin() + middle,
+                    d_leaf_entries.begin() + undecided_end);
+   return middle;
+}
+
+/*
+ * Look for a cut of d_leaf_entries[begin, end) between two values of the
+ * centers in direction d, whose values run from lowest to highest, that
+ * leaves at least a quarter of the entries, and at least one, on each
+ * side.  Return the position of the cut, or -1 if there is none; then
+ * [undecided_begin, undecided_end) holds the entries that share the center
+ * where the cut would have to fall.
+ *
+ * The entries of [undecided_begin, undecided_end) have centers from low
+ * to high; those before have centers below low, and those after above
+ * high.  Each pass partitions the undecided entries at the middle of
+ * low..high and keeps the half in which the cut must lie, so there is at
+ * most one pass per bit of high - low.  On a grid of patches the first
+ * pass usually finds the cut, between two rows.
+ */
+template<int DIM> int BoxTree<DIM>::cutBetweenCenters(
+   const std::vector<Bounds>& entry_bounds,
+   int begin,
+   int end,
+   int d,
+   std::int64_t lowest,
+   std::int64_t highest,
+   int& undecided_begin,
+   int& undecided_end)
+{
+   const int quarter = std::max((end - begin) / 4, 1);
+   const int fewest = begin + quarter;
+   const int most = end - quarter;
+   undecided_begin = begin;
+   undecided_end = end;
+   std::int64_t low = lowest;
+   std::int64_t high = highest;
+   while (low < high) {
+      const std::int64_t middle_center = low + (high - low + 1) / 2;
+      int cut = undecided_begin;
+      for (int e = undecided_begin; e < undecided_end; ++e) {
+         const int entry = d_leaf_entries[e];
+         if (center(entry_bounds[entry], d) < middle_center) {
+            d_leaf_entries[e] = d_leaf_entries[cut];
+            d_leaf_entries[cut] = entry;
+            ++cut;
          }
       }
-      std::sort(bin_entries.begin(), bin_entries.end(), lessEntry);
-
-      size_class.dense =
-         total_bins <= 2.0 * static_cast<double>(bin_entries.size());
-      size_class.bin_entries.resize(bin_entries.size());
-      if (size_class.dense) {
-         const int number_bins = static_cast<int>(total_bins);
-         size_class.bin_start.assign(number_bins + 1, 0);
-         for (std::size_t e = 0; e < bin_entries.size(); ++e) {
-            ++size_class.bin_start[
-               denseBinNumber(size_class, bin_entries[e].first) + 1];
-         }
-         for (int b = 0; b < number_bins; ++b) {
-            size_class.bin_start[b + 1] += size_class.bin_start[b];
-         }
+      if (fewest <= cut && cut <= most) {
+         return cut;
+      }
+      if (cut < fewest) {
+         undecided_begin = cut;
+         low = middle_center;
       } else {
-         for (std::size_t e = 0; e < bin_entries.size(); ++e) {
-            if (e == 0 ||
-                lessBin(bin_entries[e - 1].first, bin_entries[e].first)) {
-               size_class.bins.push_back(bin_entries[e].first);
-               size_class.bin_start.push_back(static_cast<int>(e));
+         undecided_end = cut;
+         high = middle_center - 1;
+      }
+   }
+   return -1;
+}
+
+/*
+ *************************************************************************
+ *
+ * Find the entries that intersect a region.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> void BoxTree<DIM>::findPositions(
+   const Box<DIM>& region,
+   std::vector<int>& positions) const
+{
+   positions.clear();
+   if (d_nodes.empty() || region.empty()) {
+      return;
+   }
+   Bounds query;
+   setBounds(query, region);
+
+   /*
+    * A node is pushed only after its bounds pass, and each pop pushes at
+    * most 2^s_split_levels - 1 nodes more than it removes, so the stack
+    * holds at most (2^s_split_levels - 1) * depth + 1 nodes.  A cut of m
+    * entries leaves at most m - max(m / 4, 1) on a side, and a chain of
+    * such cuts takes fewer than 2^31 entries down to a leaf of
+    * s_max_leaf_entries = 4 in at most 72 cuts, so the index is at most
+    * 72 / s_split_levels + 2 levels deep.  A smaller s_max_leaf_entries
+    * needs a larger bound.
+    */
+   const int stack_size = (1 << s_split_levels) * (72 / s_split_levels + 2);
+   int stack[stack_size];
+   int top = 0;
+   const Node* const nodes = &d_nodes[0];
+   const Bounds* const leaf_bounds = &d_leaf_bounds[0];
+
+   /*
+    * To take every entry of a node, std::iota() writes its positions.  It
+    * takes the first position by value, unlike a loop over the node's
+    * range, which the compiler may read again after every write.
+    */
+   if (contains(query, nodes[0].bounds)) {
+      positions.resize(nodes[0].end);
+      std::iota(positions.begin(), positions.end(), 0);
+      return;
+   }
+   if (intersects(nodes[0].bounds, query)) {
+      stack[top++] = 0;
+   }
+   while (top > 0) {
+      const Node& node = nodes[stack[--top]];
+      if (node.number_children == 0) {
+         for (int p = node.begin; p < node.end; ++p) {
+            if (intersects(leaf_bounds[p], query)) {
+               positions.push_back(p);
             }
          }
-         size_class.bin_start.push_back(static_cast<int>(bin_entries.size()));
+         continue;
       }
-      for (std::size_t e = 0; e < bin_entries.size(); ++e) {
-         size_class.bin_entries[e] = bin_entries[e].second;
-      }
-      d_size_classes.push_back(size_class);
-   }
-   d_use_bins = true;
-}
-
-template<int DIM> void BoxTree<DIM>::findEntries(
-   const Box<DIM>& region,
-   std::vector<int>& entries) const
-{
-   entries.clear();
-   if (!d_use_bins) {
-      const int num_entries = static_cast<int>(d_entry_boxes.size());
-      for (int i = 0; i < num_entries; ++i) {
-         if (d_entry_boxes[i].intersects(region)) {
-            entries.push_back(i);
+      const int last_child = node.first_child + node.number_children;
+      for (int c = node.first_child; c < last_child; ++c) {
+         const Bounds& bounds = nodes[c].bounds;
+         if (!intersects(bounds, query)) {
+            continue;
+         }
+         if (contains(query, bounds)) {
+            const std::size_t number_found = positions.size();
+            positions.resize(number_found + nodes[c].end - nodes[c].begin);
+            std::iota(positions.begin() + number_found, positions.end(),
+                      nodes[c].begin);
+         } else {
+#ifdef DEBUG_CHECK_ASSERTIONS
+            TBOX_ASSERT(top < stack_size);
+#endif
+            stack[top++] = c;
          }
       }
+   }
+}
+
+/*
+ * Sort values, which are not negative, and remove repeats.  If there are
+ * at least min_bitmap_values values and they span no more 64-bit words
+ * than there are values, mark them in a bitmap and read them back in
+ * order, at a cost that grows with the span / 64 and the number of values
+ * rather than with n log n.  A bitmap of more than local_bitmap_words
+ * words is allocated.
+ */
+template<int DIM> void BoxTree<DIM>::sortDistinct(std::vector<int>& values)
+{
+   const int min_bitmap_values = 8;
+   const int local_bitmap_words = 64;
+   const int number_values = static_cast<int>(values.size());
+   if (number_values < 2) {
+      return;
+   }
+   int lowest = values[0];
+   int highest = values[0];
+   for (int v = 1; v < number_values; ++v) {
+      lowest = std::min(lowest, values[v]);
+      highest = std::max(highest, values[v]);
+   }
+   const int number_words = (highest - lowest) / 64 + 1;
+   if (number_values < min_bitmap_values || number_words > number_values) {
+      std::sort(values.begin(), values.end());
+      values.erase(std::unique(values.begin(), values.end()), values.end());
       return;
    }
 
-   std::vector<int> candidates;
-   int contributing_bins = 0;
-   for (std::size_t l = 0; l < d_size_classes.size(); ++l) {
-      contributing_bins += findCandidates(d_size_classes[l], region,
-                                          candidates);
-   }
-   entries.reserve(candidates.size());
-   for (std::size_t c = 0; c < candidates.size(); ++c) {
-      if (d_entry_boxes[candidates[c]].intersects(region)) {
-         entries.push_back(candidates[c]);
-      }
-   }
-   if (contributing_bins > 1) {
-      // An entry may meet several bins, and classes list theirs separately.
-      std::sort(entries.begin(), entries.end());
-      entries.erase(std::unique(entries.begin(), entries.end()),
-                    entries.end());
-   }
-}
-
-template<int DIM> int BoxTree<DIM>::findCandidates(
-   const SizeClass& size_class,
-   const Box<DIM>& region,
-   std::vector<int>& candidates) const
-{
-   IntVector<DIM> lower(0), upper(0);
-   if (!getBinRange(size_class, region, lower, upper)) {
-      return 0;
-   }
-   const std::vector<int>& start = size_class.bin_start;
-   const std::vector<int>::const_iterator entries =
-      size_class.bin_entries.begin();
-   int contributing_bins = 0;
-   double range_bins = 1.0;
-   for (int d = 0; d < DIM; ++d) {
-      range_bins *= upper(d) - lower(d) + 1;
-   }
-   if (size_class.dense ||
-       range_bins <= static_cast<double>(size_class.bins.size())) {
-      IntVector<DIM> bin(lower);
-      do {
-         const int b = findBin(size_class, bin);
-         if (b >= 0 && start[b] < start[b + 1]) {
-            candidates.insert(candidates.end(), entries + start[b],
-                              entries + start[b + 1]);
-            ++contributing_bins;
-         }
-      } while (nextBin(bin, lower, upper));
+   unsigned long long local_words[local_bitmap_words];
+   std::vector<unsigned long long> allocated_words;
+   unsigned long long* words = local_words;
+   if (number_words > local_bitmap_words) {
+      allocated_words.resize(number_words);
+      words = &allocated_words[0];
    } else {
-      // The region spans more bins than are occupied: test each occupied bin.
-      for (std::size_t b = 0; b < size_class.bins.size(); ++b) {
-         bool inside = true;
-         for (int d = 0; d < DIM; ++d) {
-            inside = inside && lower(d) <= size_class.bins[b](d) &&
-                     size_class.bins[b](d) <= upper(d);
-         }
-         if (inside) {
-            candidates.insert(candidates.end(), entries + start[b],
-                              entries + start[b + 1]);
-            ++contributing_bins;
-         }
+      std::fill(words, words + number_words, 0ULL);
+   }
+   for (int v = 0; v < number_values; ++v) {
+      const int offset = values[v] - lowest;
+      words[offset / 64] |= 1ULL << (offset % 64);
+   }
+   values.clear();
+   for (int w = 0; w < number_words; ++w) {
+      unsigned long long bits = words[w];
+      while (bits != 0) {
+         values.push_back(lowest + 64 * w + lowestBit(bits));
+         bits &= bits - 1;
       }
    }
-   return contributing_bins;
-}
-
-template<int DIM> int BoxTree<DIM>::findBin(
-   const SizeClass& size_class,
-   const IntVector<DIM>& bin)
-{
-   if (size_class.dense) {
-      return denseBinNumber(size_class, bin);
-   }
-   typename std::vector< IntVector<DIM> >::const_iterator it =
-      std::lower_bound(size_class.bins.begin(), size_class.bins.end(), bin,
-                       lessBin);
-   if (it == size_class.bins.end() || lessBin(bin, *it)) {
-      return -1;
-   }
-   return static_cast<int>(it - size_class.bins.begin());
-}
-
-template<int DIM> int BoxTree<DIM>::denseBinNumber(
-   const SizeClass& size_class,
-   const IntVector<DIM>& bin)
-{
-   int b = bin(DIM - 1);
-   for (int d = DIM - 2; d >= 0; --d) {
-      b = b * size_class.number_bins(d) + bin(d);
-   }
-   return b;
 }
 
 /*
- * Set lower and upper to the range of bins of size_class that meet
- * region, and return false if region misses its bounding box.
+ * Return the position of the lowest set bit of bits, which is not zero.
  */
-template<int DIM> bool BoxTree<DIM>::getBinRange(
-   const SizeClass& size_class,
-   const Box<DIM>& region,
-   IntVector<DIM>& lower,
-   IntVector<DIM>& upper)
+template<int DIM> int BoxTree<DIM>::lowestBit(unsigned long long bits)
 {
-   const Box<DIM> clipped = region * size_class.bounding_box;
-   if (clipped.empty()) {
-      return false;
+#if defined(__GNUC__)
+   return __builtin_ctzll(bits);
+#else
+   int position = 0;
+   while ((bits & 1ULL) == 0) {
+      bits >>= 1;
+      ++position;
    }
-   for (int d = 0; d < DIM; ++d) {
-      lower(d) = (clipped.lower(d) - size_class.bounding_box.lower(d)) /
-                 size_class.bin_size(d);
-      upper(d) = (clipped.upper(d) - size_class.bounding_box.lower(d)) /
-                 size_class.bin_size(d);
-   }
-   return true;
+   return position;
+#endif
 }
 
 /*
- * Order bins by their last index first, as dense bin numbers are ordered.
+ *************************************************************************
+ *
+ * Operations on the bounds of boxes.
+ *
+ *************************************************************************
  */
-template<int DIM> bool BoxTree<DIM>::lessBin(
-   const IntVector<DIM>& a,
-   const IntVector<DIM>& b)
-{
-   for (int d = DIM - 1; d >= 0; --d) {
-      if (a(d) != b(d)) {
-         return a(d) < b(d);
-      }
-   }
-   return false;
-}
-
-template<int DIM> bool BoxTree<DIM>::lessEntry(
-   const std::pair< IntVector<DIM>, int >& a,
-   const std::pair< IntVector<DIM>, int >& b)
-{
-   if (lessBin(a.first, b.first)) {
-      return true;
-   }
-   if (lessBin(b.first, a.first)) {
-      return false;
-   }
-   return a.second < b.second;
-}
 
 /*
- * Advance bin through the range lower to upper, first index fastest, and
- * return false after the last bin.
+ * Set bounds to the bounds of box.
  */
-template<int DIM> bool BoxTree<DIM>::nextBin(
-   IntVector<DIM>& bin,
-   const IntVector<DIM>& lower,
-   const IntVector<DIM>& upper)
+template<int DIM> void BoxTree<DIM>::setBounds(
+   Bounds& bounds,
+   const Box<DIM>& box)
 {
    for (int d = 0; d < DIM; ++d) {
-      if (bin(d) < upper(d)) {
-         ++bin(d);
-         return true;
-      }
-      bin(d) = lower(d);
+      bounds.lower[d] = box.lower(d);
+      bounds.upper[d] = box.upper(d);
    }
-   return false;
+}
+
+/*
+ * Return twice the center of bounds in direction d, which is an integer.
+ */
+template<int DIM> std::int64_t BoxTree<DIM>::center(
+   const Bounds& bounds,
+   int d)
+{
+   return static_cast<std::int64_t>(bounds.lower[d]) + bounds.upper[d];
+}
+
+/*
+ * Return whether a and b share a cell.  The tests are combined without
+ * branches, which is faster when the outcome is hard to predict.
+ */
+template<int DIM> bool BoxTree<DIM>::intersects(
+   const Bounds& a,
+   const Bounds& b)
+{
+   bool apart = false;
+   for (int d = 0; d < DIM; ++d) {
+      apart = apart | (a.lower[d] > b.upper[d]) | (b.lower[d] > a.upper[d]);
+   }
+   return !apart;
+}
+
+/*
+ * Return whether a holds every cell of b.
+ */
+template<int DIM> bool BoxTree<DIM>::contains(
+   const Bounds& a,
+   const Bounds& b)
+{
+   bool outside = false;
+   for (int d = 0; d < DIM; ++d) {
+      outside = outside | (b.lower[d] < a.lower[d]) |
+                (b.upper[d] > a.upper[d]);
+   }
+   return !outside;
 }
 
 }
