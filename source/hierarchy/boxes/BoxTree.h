@@ -178,6 +178,24 @@ public:
    void findLocalOverlapIndices(tbox::Array<int>& indices,
                                 const Box<DIM>& box) const;
 
+   /*!
+    * @brief Find, for every box of \b other_tree not local to this
+    * processor, the local boxes that findLocalOverlapIndices() returns for
+    * that box grown by \b growth.
+    *
+    * The cost is proportional to the local boxes and their neighbors.
+    * Both trees need their processor mappings.
+    *
+    * @param pairs the pairs (index in \b other_tree, index in this tree),
+    *              sorted and without duplicates.
+    * @param other_tree tree whose remote boxes are the queries.
+    * @param growth nonnegative width by which the boxes of
+    *               \b other_tree are grown.
+    */
+   void findRemoteOverlapPairs(std::vector< std::pair<int,int> >& pairs,
+                               const BoxTree<DIM>& other_tree,
+                               const IntVector<DIM>& growth) const;
+
    //! @}
 
    /*!
@@ -311,6 +329,11 @@ private:
    std::vector< Box<DIM> > d_entry_boxes;
    std::vector<int> d_entry_indices;
    std::vector<int> d_entry_owners;
+
+   /*!
+    * @brief The entries owned by this processor, in increasing order.
+    */
+   std::vector<int> d_local_entries;
 
    /*!
     * @brief The bin index of the entries, used when there are more than

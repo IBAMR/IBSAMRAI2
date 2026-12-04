@@ -91,7 +91,9 @@ namespace SAMRAI {
  *       Note that when creating a communication schedule, a concrete
  *       instance of a RefinePatchStrategy<DIM> object may be required
  *       to supply physical boundary conditions as well as user-defined
- *       spatial data interpolation operations.
+ *       spatial data interpolation operations.  Creating a schedule that
+ *       fills from coarser hierarchy levels is collective: every processor
+ *       must create the same schedules, in the same order.
  * -# Invoke the fillData() method in the communication schedule to 
  *       perform the data transfers.        
  *
@@ -327,7 +329,10 @@ public:
     *                           the patch hierarchy relative to the destination 
     *                           level.  Note that when the destination level
     *                           has number zero (i.e., the coarsest level), this
-    *                           value should be < 0.
+    *                           value should be < 0.  If it is >= 0,
+    *                           creating the schedule is collective: every
+    *                           processor must create the same schedules,
+    *                           in the same order.
     * @param hierarchy      tbox::Pointer to patch hierarchy from which data to
     *                       fill level should come.  This pointer may be null
     *                       only when the next_coarser_level is < 0.  
@@ -407,7 +412,10 @@ public:
     *                           a patch hierarchy relative to the destination
     *                           level.  Note that when the destination level
     *                           has number zero (i.e., the coarsest level), this
-    *                           value should be < 0.
+    *                           value should be < 0.  If it is >= 0,
+    *                           creating the schedule is collective: every
+    *                           processor must create the same schedules,
+    *                           in the same order.
     * @param hierarchy      tbox::Pointer to patch hierarchy from which data to
     *                       fill level should come.  This pointer may be null
     *                       only when the next_coarser_level is < 0.
@@ -453,7 +461,10 @@ public:
     *                           a patch hierarchy relative to the destination
     *                           level.  Note that when the destination level
     *                           has number zero (i.e., the coarsest level), this
-    *                           value should be < 0.
+    *                           value should be < 0.  If it is >= 0,
+    *                           creating the schedule is collective: every
+    *                           processor must create the same schedules,
+    *                           in the same order.
     * @param hierarchy      tbox::Pointer to patch hierarchy from which data to
     *                       fill level should come.  This pointer may be null
     *                       only when the next_coarser_level is < 0.
@@ -507,7 +518,10 @@ public:
     *                           a patch hierarchy relative to the destination
     *                           level.  Note that when the destination level
     *                           has number zero (i.e., the coarsest level), this
-    *                           value should be < 0.
+    *                           value should be < 0.  If it is >= 0,
+    *                           creating the schedule is collective: every
+    *                           processor must create the same schedules,
+    *                           in the same order.
     * @param hierarchy      tbox::Pointer to patch hierarchy from which data to
     *                       fill level should come.  This pointer may be null
     *                       only when the next_coarser_level is < 0.

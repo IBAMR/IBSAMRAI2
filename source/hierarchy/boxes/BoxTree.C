@@ -169,6 +169,51 @@ template<int DIM> void BoxTree<DIM>::privateFindOverlapIndices(
 /*
  *************************************************************************
  *
+ * For nonempty boxes and nonnegative growth, a box B of other_tree grown
+ * by growth intersects an entry E of this tree exactly when B intersects
+ * E grown by growth, so a query with each local entry finds every pair.
+ * The query also finds periodic images of B, so each candidate is tested
+ * against B itself.
+ *
+ *************************************************************************
+ */
+template<int DIM> void BoxTree<DIM>::findRemoteOverlapPairs(
+   std::vector< std::pair<int,int> >& pairs,
+   const BoxTree<DIM>& other_tree,
+   const IntVector<DIM>& growth) const
+{
+   if (!d_have_mapping || !other_tree.d_have_mapping) {
+      TBOX_ERROR("BoxTree<DIM>::findRemoteOverlapPairs() error!!"
+                 << "\n Both trees need processor mappings." << std::endl);
+   }
+
+   pairs.clear();
+   std::vector<int> found;
+   for (std::size_t l = 0; l < d_local_entries.size(); ++l) {
+      const int e = d_local_entries[l];
+      const Box<DIM>& entry_box = d_entry_boxes[e];
+      Box<DIM> region(entry_box);
+      region.grow(growth);
+      other_tree.findEntries(region, found);
+      for (std::size_t f = 0; f < found.size(); ++f) {
+         if (other_tree.d_entry_owners[found[f]] == d_rank) {
+            continue;
+         }
+         const int other = other_tree.d_entry_indices[found[f]];
+         Box<DIM> other_region(other_tree.d_boxes[other]);
+         other_region.grow(growth);
+         if (other_region.intersects(entry_box)) {
+            pairs.push_back(std::make_pair(other, d_entry_indices[e]));
+         }
+      }
+   }
+   std::sort(pairs.begin(), pairs.end());
+   pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+}
+
+/*
+ *************************************************************************
+ *
  * Routine that returns a list of boxes that overlap with the argument box.
  *
  *************************************************************************
@@ -274,6 +319,9 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
       d_entry_boxes.push_back(triples[i].box);
       d_entry_indices.push_back(triples[i].idx);
       d_entry_owners.push_back(triples[i].owner);
+      if (triples[i].owner == d_rank) {
+         d_local_entries.push_back(static_cast<int>(i));
+      }
    }
 
    const int num_entries = static_cast<int>(d_entry_boxes.size());
