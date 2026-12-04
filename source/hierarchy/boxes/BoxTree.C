@@ -13,12 +13,13 @@
 #include "BoxTree.h"
 #include "BoxGraphUtilities.h"
 #include "tbox/SAMRAI_MPI.h"
-#include "tbox/MathUtilities.h"
 #include "tbox/Utilities.h"
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <iomanip>
+#include <numeric>
 
 // Ignore incorrect Intel warning
 #ifdef __INTEL_COMPILER
@@ -146,23 +147,29 @@ template<int DIM> void BoxTree<DIM>::privateFindOverlapIndices(
    const Box<DIM>& box,
    bool find_local_overlaps) const
 {
-   std::vector<int> entries;
-   findEntries(box, entries);
+   std::vector<int> found = findIndices(box);
+   if (find_local_overlaps) {
+      found.erase(std::remove_if(found.begin(), found.end(),
+                                 [this](int t) {
+                                    return d_triples[t].owner != d_rank;
+                                 }),
+                  found.end());
+   }
 
-   std::vector<int> found;
-   found.reserve(entries.size());
-   for (std::size_t e = 0; e < entries.size(); ++e) {
-      if (!find_local_overlaps || d_entry_owners[entries[e]] == d_rank) {
-         found.push_back(d_entry_indices[entries[e]]);
-      }
+   /*
+    * Replace each index in d_triples by the index of its box in d_boxes.
+    * An index repeats when its box has periodic images.
+    */
+   for (int& t : found) {
+      t = d_triples[t].idx;
    }
    std::sort(found.begin(), found.end());
    found.erase(std::unique(found.begin(), found.end()), found.end());
 
    indices.setNull();
    indices.resizeArray(static_cast<int>(found.size()));
-   for (std::size_t i = 0; i < found.size(); ++i) {
-      indices[static_cast<int>(i)] = found[i];
+   for (int i = 0; i < indices.size(); ++i) {
+      indices[i] = found[i];
    }
 }
 
@@ -179,10 +186,12 @@ template<int DIM> void BoxTree<DIM>::findOverlapBoxes(
    const Box<DIM>& box) const
 {
    overlap_boxes.clearItems();
-   std::vector<int> entries;
-   findEntries(box, entries);
-   for (std::size_t e = 0; e < entries.size(); ++e) {
-      overlap_boxes.appendItem(d_entry_boxes[entries[e]]);
+   std::vector<int> found = findIndices(box);
+
+   // Sorting the indices puts the boxes in query order.
+   std::sort(found.begin(), found.end());
+   for (int t : found) {
+      overlap_boxes.appendItem(d_triples[t].box);
    }
 }
 
@@ -249,314 +258,302 @@ template<int DIM> void BoxTree<DIM>::removeIntersections(BoxList<DIM>& fragments
 
 
 /*
- * Build the tree only to list the triples in the order of its queries, and
- * index them in that order.  Size class l holds the entries no larger than
- * base * 2^l in every direction and larger than base * 2^(l-1) in some;
- * base(d) is the smallest extent in d.
+ *************************************************************************
+ *
+ * Build the bounding box hierarchy.
+ *
+ *************************************************************************
  */
+
 template<int DIM> void BoxTree<DIM>::buildIndex(
    const tbox::Array<typename BoxTreeNode<DIM>::Triple>& box_triples,
    int min_length)
 {
    d_rank = tbox::SAMRAI_MPI::getRank();
-   d_use_bins = false;
-   std::vector<typename BoxTreeNode<DIM>::Triple> triples;
-   triples.reserve(box_triples.size());
+   d_triples.reserve(box_triples.size());
    {
       const BoxTreeNode<DIM> tree(box_triples, d_have_mapping, min_length);
-      tree.appendTriplesInQueryOrder(triples);
+      tree.appendTriplesInQueryOrder(d_triples);
    }
 
-   d_entry_boxes.reserve(triples.size());
-   d_entry_indices.reserve(triples.size());
-   d_entry_owners.reserve(triples.size());
-   for (std::size_t i = 0; i < triples.size(); ++i) {
-      d_entry_boxes.push_back(triples[i].box);
-      d_entry_indices.push_back(triples[i].idx);
-      d_entry_owners.push_back(triples[i].owner);
+   d_leaf_indices.reserve(d_triples.size());
+   for (int t = 0; t < static_cast<int>(d_triples.size()); ++t) {
+      if (!d_triples[t].box.empty()) {
+         d_leaf_indices.push_back(t);
+      }
    }
-
-   const int num_entries = static_cast<int>(d_entry_boxes.size());
-   if (num_entries <= s_max_scanned_entries) {
+   const int number_boxes = static_cast<int>(d_leaf_indices.size());
+   if (number_boxes == 0) {
       return;
    }
 
-   IntVector<DIM> base(0);
-   bool have_box = false;
-   for (int i = 0; i < num_entries; ++i) {
-      if (!d_entry_boxes[i].empty()) {
-         if (!have_box) {
-            base = d_entry_boxes[i].numberCells();
-            have_box = true;
-         } else {
-            base.min(d_entry_boxes[i].numberCells());
-         }
-      }
+   d_nodes.push_back(Node());
+   setNode(0, 0, number_boxes);
+   splitNode(0);
+   d_nodes.shrink_to_fit();
+}
+
+/*
+ *************************************************************************
+ *
+ * Initialize a node of the bounding box hierarchy.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> void BoxTree<DIM>::setNode(
+   int n,
+   int begin,
+   int end)
+{
+   Node& node = d_nodes[n];
+   node.box = Box<DIM>();
+   for (int i = begin; i < end; ++i) {
+      node.box += d_triples[d_leaf_indices[i]].box;
    }
-   if (!have_box) {
+   node.begin = begin;
+   node.end = end;
+   node.first_child = 0;
+   node.number_children = 0;
+}
+
+/*
+ *************************************************************************
+ *
+ * Split a node of the bounding box hierarchy.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> void BoxTree<DIM>::splitNode(
+   int n)
+{
+   /*
+    * Partition the boxes of node n in two, and each side again,
+    * s_split_levels times, but never a side of at most s_max_leaf_boxes
+    * boxes.  Each side that results is a child of node n.
+    */
+   if (d_nodes[n].end - d_nodes[n].begin <= s_max_leaf_boxes) {
       return;
    }
-
-   std::vector<int> class_of_entry(num_entries, -1);
-   int number_classes = 0;
-   for (int i = 0; i < num_entries; ++i) {
-      if (d_entry_boxes[i].empty()) {
-         continue;
-      }
-      int l = 0;
-      for (int d = 0; d < DIM; ++d) {
-         while ((static_cast<long>(base(d)) << l) <
-                d_entry_boxes[i].numberCells(d)) {
-            ++l;
+   std::vector<int> cuts = {d_nodes[n].begin, d_nodes[n].end};
+   for (int level = 0; level < s_split_levels; ++level) {
+      std::vector<int> new_cuts;
+      for (int c = 0; c + 1 < static_cast<int>(cuts.size()); ++c) {
+         new_cuts.push_back(cuts[c]);
+         if (cuts[c + 1] - cuts[c] > s_max_leaf_boxes) {
+            new_cuts.push_back(partitionBoxes(cuts[c], cuts[c + 1]));
          }
       }
-      class_of_entry[i] = l;
-      number_classes = tbox::MathUtilities<int>::Max(number_classes, l + 1);
+      new_cuts.push_back(cuts.back());
+      cuts.swap(new_cuts);
    }
 
-   std::vector< std::pair< IntVector<DIM>, int > > bin_entries;
-   for (int l = 0; l < number_classes; ++l) {
-      SizeClass size_class;
-      for (int i = 0; i < num_entries; ++i) {
-         if (class_of_entry[i] == l) {
-            size_class.bounding_box += d_entry_boxes[i];
-         }
-      }
-      if (size_class.bounding_box.empty()) {
-         continue;
-      }
-      double total_bins = 1.0;
+   const int first_child = static_cast<int>(d_nodes.size());
+   const int number_children = static_cast<int>(cuts.size()) - 1;
+   d_nodes[n].first_child = first_child;
+   d_nodes[n].number_children = number_children;
+   d_nodes.resize(first_child + number_children);
+   for (int c = 0; c < number_children; ++c) {
+      setNode(first_child + c, cuts[c], cuts[c + 1]);
+   }
+   for (int c = 0; c < number_children; ++c) {
+      splitNode(first_child + c);
+   }
+}
+
+/*
+ *************************************************************************
+ *
+ * Centers of boxes.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> std::int64_t BoxTree<DIM>::center(
+   const Box<DIM>& box,
+   int d)
+{
+   return static_cast<std::int64_t>(box.lower(d)) + box.upper(d);
+}
+
+/*
+ *************************************************************************
+ *
+ * Partition the boxes of a node in two.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> int BoxTree<DIM>::partitionBoxes(
+   int begin,
+   int end)
+{
+   /*
+    * Partition at a center in the direction in which the centers spread
+    * the most, or else in the next direction that allows it, so that
+    * boxes with the same center are on the same side.  If no direction
+    * allows it, partition by center in the direction of most spread, and
+    * then by index in d_triples, so that the result does not depend on
+    * the order of d_leaf_indices.
+    */
+   std::array<std::int64_t, DIM> lowest;
+   std::array<std::int64_t, DIM> highest;
+   for (int d = 0; d < DIM; ++d) {
+      lowest[d] = highest[d] = center(d_triples[d_leaf_indices[begin]].box, d);
+   }
+   for (int i = begin + 1; i < end; ++i) {
       for (int d = 0; d < DIM; ++d) {
-         // A bin wider than the bounding box gives the same single bin.
-         const int extent = size_class.bounding_box.numberCells(d);
-         size_class.bin_size(d) = static_cast<int>(
-            std::min(static_cast<long>(base(d)) << l,
-                     static_cast<long>(extent)));
-         size_class.number_bins(d) =
-            (extent + size_class.bin_size(d) - 1) / size_class.bin_size(d);
-         total_bins *= size_class.number_bins(d);
+         const std::int64_t c = center(d_triples[d_leaf_indices[i]].box, d);
+         lowest[d] = std::min(lowest[d], c);
+         highest[d] = std::max(highest[d], c);
       }
+   }
 
-      bin_entries.clear();
-      IntVector<DIM> lower(0), upper(0);
-      for (int i = 0; i < num_entries; ++i) {
-         if (class_of_entry[i] == l) {
-            getBinRange(size_class, d_entry_boxes[i], lower, upper);
-            IntVector<DIM> bin(lower);
-            do {
-               bin_entries.push_back(std::make_pair(bin, i));
-            } while (nextBin(bin, lower, upper));
-         }
+   std::array<int, DIM> directions;
+   std::iota(directions.begin(), directions.end(), 0);
+   std::stable_sort(directions.begin(), directions.end(),
+                    [&lowest, &highest](int a, int b) {
+                       return highest[a] - lowest[a] > highest[b] - lowest[b];
+                    });
+   for (int d : directions) {
+      const std::optional<int> cut =
+         partitionAtCenter(begin, end, d, lowest[d], highest[d]);
+      if (cut) {
+         return *cut;
       }
-      std::sort(bin_entries.begin(), bin_entries.end(), lessEntry);
+   }
 
-      size_class.dense =
-         total_bins <= 2.0 * static_cast<double>(bin_entries.size());
-      size_class.bin_entries.resize(bin_entries.size());
-      if (size_class.dense) {
-         const int number_bins = static_cast<int>(total_bins);
-         size_class.bin_start.assign(number_bins + 1, 0);
-         for (std::size_t e = 0; e < bin_entries.size(); ++e) {
-            ++size_class.bin_start[
-               denseBinNumber(size_class, bin_entries[e].first) + 1];
-         }
-         for (int b = 0; b < number_bins; ++b) {
-            size_class.bin_start[b + 1] += size_class.bin_start[b];
-         }
+   const int d = directions[0];
+   const int middle = begin + (end - begin) / 2;
+   std::nth_element(d_leaf_indices.begin() + begin,
+                    d_leaf_indices.begin() + middle,
+                    d_leaf_indices.begin() + end,
+                    [this, d](int s, int t) {
+                       const std::int64_t cs = center(d_triples[s].box, d);
+                       const std::int64_t ct = center(d_triples[t].box, d);
+                       return cs < ct || (cs == ct && s < t);
+                    });
+   return middle;
+}
+
+/*
+ *************************************************************************
+ *
+ * Partition the boxes of a node at a center in one direction.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> std::optional<int> BoxTree<DIM>::partitionAtCenter(
+   int begin,
+   int end,
+   int d,
+   std::int64_t lowest,
+   std::int64_t highest)
+{
+   /*
+    * The centers in direction d run from lowest to highest.  Each step
+    * partitions the boxes at the middle of that range, and keeps the half
+    * of the range in which the partition must lie, so it partitions again
+    * only the boxes with centers in that half.
+    */
+   const int quarter = std::max((end - begin) / 4, 1);
+   int first = begin;
+   int last = end;
+   while (lowest < highest) {
+      const std::int64_t middle = lowest + (highest - lowest + 1) / 2;
+      const int cut = static_cast<int>(
+         std::partition(d_leaf_indices.begin() + first,
+                        d_leaf_indices.begin() + last,
+                        [this, d, middle](int t) {
+                           return center(d_triples[t].box, d) < middle;
+                        }) -
+         d_leaf_indices.begin());
+      if (cut < begin + quarter) {
+         first = cut;
+         lowest = middle;
+      } else if (cut > end - quarter) {
+         last = cut;
+         highest = middle - 1;
       } else {
-         for (std::size_t e = 0; e < bin_entries.size(); ++e) {
-            if (e == 0 ||
-                lessBin(bin_entries[e - 1].first, bin_entries[e].first)) {
-               size_class.bins.push_back(bin_entries[e].first);
-               size_class.bin_start.push_back(static_cast<int>(e));
-            }
-         }
-         size_class.bin_start.push_back(static_cast<int>(bin_entries.size()));
+         return cut;
       }
-      for (std::size_t e = 0; e < bin_entries.size(); ++e) {
-         size_class.bin_entries[e] = bin_entries[e].second;
-      }
-      d_size_classes.push_back(size_class);
    }
-   d_use_bins = true;
+   return std::nullopt;
 }
 
-template<int DIM> void BoxTree<DIM>::findEntries(
-   const Box<DIM>& region,
-   std::vector<int>& entries) const
+/*
+ *************************************************************************
+ *
+ * Find the boxes that intersect a box.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> std::vector<int> BoxTree<DIM>::findIndices(
+   const Box<DIM>& box) const
 {
-   entries.clear();
-   if (!d_use_bins) {
-      const int num_entries = static_cast<int>(d_entry_boxes.size());
-      for (int i = 0; i < num_entries; ++i) {
-         if (d_entry_boxes[i].intersects(region)) {
-            entries.push_back(i);
-         }
+   std::vector<int> indices;
+   if (d_nodes.empty() || box.empty()) {
+      return indices;
+   }
+   appendIndices(box, 0, indices);
+
+#ifdef DEBUG_CHECK_ASSERTIONS
+   /*
+    * Check against a search of every box.  The leaves do not share boxes,
+    * so the result has no repeats, and it is complete if it has as many
+    * boxes as the search finds.
+    */
+   int number_intersecting = 0;
+   for (const auto& triple : d_triples) {
+      if (box.intersects(triple.box)) {
+         ++number_intersecting;
       }
+   }
+   TBOX_ASSERT(number_intersecting == static_cast<int>(indices.size()));
+   for (int t : indices) {
+      TBOX_ASSERT(box.intersects(d_triples[t].box));
+   }
+#endif
+
+   return indices;
+}
+
+/*
+ *************************************************************************
+ *
+ * Search the bounding box hierarchy from one node down.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> void BoxTree<DIM>::appendIndices(
+   const Box<DIM>& box,
+   int n,
+   std::vector<int>& indices) const
+{
+   const Node& node = d_nodes[n];
+   if (!box.intersects(node.box)) {
       return;
    }
-
-   std::vector<int> candidates;
-   int contributing_bins = 0;
-   for (std::size_t l = 0; l < d_size_classes.size(); ++l) {
-      contributing_bins += findCandidates(d_size_classes[l], region,
-                                          candidates);
-   }
-   entries.reserve(candidates.size());
-   for (std::size_t c = 0; c < candidates.size(); ++c) {
-      if (d_entry_boxes[candidates[c]].intersects(region)) {
-         entries.push_back(candidates[c]);
-      }
-   }
-   if (contributing_bins > 1) {
-      // An entry may meet several bins, and classes list theirs separately.
-      std::sort(entries.begin(), entries.end());
-      entries.erase(std::unique(entries.begin(), entries.end()),
-                    entries.end());
-   }
-}
-
-template<int DIM> int BoxTree<DIM>::findCandidates(
-   const SizeClass& size_class,
-   const Box<DIM>& region,
-   std::vector<int>& candidates) const
-{
-   IntVector<DIM> lower(0), upper(0);
-   if (!getBinRange(size_class, region, lower, upper)) {
-      return 0;
-   }
-   const std::vector<int>& start = size_class.bin_start;
-   const std::vector<int>::const_iterator entries =
-      size_class.bin_entries.begin();
-   int contributing_bins = 0;
-   double range_bins = 1.0;
-   for (int d = 0; d < DIM; ++d) {
-      range_bins *= upper(d) - lower(d) + 1;
-   }
-   if (size_class.dense ||
-       range_bins <= static_cast<double>(size_class.bins.size())) {
-      IntVector<DIM> bin(lower);
-      do {
-         const int b = findBin(size_class, bin);
-         if (b >= 0 && start[b] < start[b + 1]) {
-            candidates.insert(candidates.end(), entries + start[b],
-                              entries + start[b + 1]);
-            ++contributing_bins;
+   if (box.contains(node.box)) {
+      indices.insert(indices.end(),
+                     d_leaf_indices.begin() + node.begin,
+                     d_leaf_indices.begin() + node.end);
+   } else if (node.number_children == 0) {
+      for (int i = node.begin; i < node.end; ++i) {
+         if (box.intersects(d_triples[d_leaf_indices[i]].box)) {
+            indices.push_back(d_leaf_indices[i]);
          }
-      } while (nextBin(bin, lower, upper));
+      }
    } else {
-      // The region spans more bins than are occupied: test each occupied bin.
-      for (std::size_t b = 0; b < size_class.bins.size(); ++b) {
-         bool inside = true;
-         for (int d = 0; d < DIM; ++d) {
-            inside = inside && lower(d) <= size_class.bins[b](d) &&
-                     size_class.bins[b](d) <= upper(d);
-         }
-         if (inside) {
-            candidates.insert(candidates.end(), entries + start[b],
-                              entries + start[b + 1]);
-            ++contributing_bins;
-         }
+      for (int c = node.first_child;
+           c < node.first_child + node.number_children; ++c) {
+         appendIndices(box, c, indices);
       }
    }
-   return contributing_bins;
-}
-
-template<int DIM> int BoxTree<DIM>::findBin(
-   const SizeClass& size_class,
-   const IntVector<DIM>& bin)
-{
-   if (size_class.dense) {
-      return denseBinNumber(size_class, bin);
-   }
-   typename std::vector< IntVector<DIM> >::const_iterator it =
-      std::lower_bound(size_class.bins.begin(), size_class.bins.end(), bin,
-                       lessBin);
-   if (it == size_class.bins.end() || lessBin(bin, *it)) {
-      return -1;
-   }
-   return static_cast<int>(it - size_class.bins.begin());
-}
-
-template<int DIM> int BoxTree<DIM>::denseBinNumber(
-   const SizeClass& size_class,
-   const IntVector<DIM>& bin)
-{
-   int b = bin(DIM - 1);
-   for (int d = DIM - 2; d >= 0; --d) {
-      b = b * size_class.number_bins(d) + bin(d);
-   }
-   return b;
-}
-
-/*
- * Set lower and upper to the range of bins of size_class that meet
- * region, and return false if region misses its bounding box.
- */
-template<int DIM> bool BoxTree<DIM>::getBinRange(
-   const SizeClass& size_class,
-   const Box<DIM>& region,
-   IntVector<DIM>& lower,
-   IntVector<DIM>& upper)
-{
-   const Box<DIM> clipped = region * size_class.bounding_box;
-   if (clipped.empty()) {
-      return false;
-   }
-   for (int d = 0; d < DIM; ++d) {
-      lower(d) = (clipped.lower(d) - size_class.bounding_box.lower(d)) /
-                 size_class.bin_size(d);
-      upper(d) = (clipped.upper(d) - size_class.bounding_box.lower(d)) /
-                 size_class.bin_size(d);
-   }
-   return true;
-}
-
-/*
- * Order bins by their last index first, as dense bin numbers are ordered.
- */
-template<int DIM> bool BoxTree<DIM>::lessBin(
-   const IntVector<DIM>& a,
-   const IntVector<DIM>& b)
-{
-   for (int d = DIM - 1; d >= 0; --d) {
-      if (a(d) != b(d)) {
-         return a(d) < b(d);
-      }
-   }
-   return false;
-}
-
-template<int DIM> bool BoxTree<DIM>::lessEntry(
-   const std::pair< IntVector<DIM>, int >& a,
-   const std::pair< IntVector<DIM>, int >& b)
-{
-   if (lessBin(a.first, b.first)) {
-      return true;
-   }
-   if (lessBin(b.first, a.first)) {
-      return false;
-   }
-   return a.second < b.second;
-}
-
-/*
- * Advance bin through the range lower to upper, first index fastest, and
- * return false after the last bin.
- */
-template<int DIM> bool BoxTree<DIM>::nextBin(
-   IntVector<DIM>& bin,
-   const IntVector<DIM>& lower,
-   const IntVector<DIM>& upper)
-{
-   for (int d = 0; d < DIM; ++d) {
-      if (bin(d) < upper(d)) {
-         ++bin(d);
-         return true;
-      }
-      bin(d) = lower(d);
-   }
-   return false;
 }
 
 }
