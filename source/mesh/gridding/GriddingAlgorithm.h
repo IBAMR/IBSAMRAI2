@@ -20,6 +20,7 @@
 #include "BoxArray.h"
 #include "BoxIOUtility.h"
 #include "BoxList.h"
+#include "BoxTree.h"
 #include "IntVector.h"
 #include "PatchHierarchy.h"
 #include "PatchLevel.h"
@@ -35,6 +36,7 @@
 #include <string>
 #define included_String
 #endif
+#include <vector>
 #include "tbox/Timer.h"
 #include "RefineAlgorithm.h"
 #include "RefineSchedule.h"
@@ -190,15 +192,22 @@ namespace SAMRAI {
  *    - \b    allow_patches_smaller_than_ghostwidth
  *       Ignored, with a warning if true.  The smallest patch size is always
  *       at least the maximum ghost width of all the registered variables.
- *       Only allow_patches_smaller_than_minimum_size_to_prevent_overlaps
- *       lets smaller patches through.
+ *       Patches can still be smaller where overlaps are removed (see the next
+ *       parameter) or where
+ *       allow_patches_smaller_than_minimum_size_to_prevent_overlaps is true.
  *
  *    - \b    allow_patches_smaller_than_minimum_size_to_prevent_overlaps
- *       In order to enforce minimum patch size restrictions, boxes may be
- *       grown in gridding operations.  This may in turn lead to overlaps
- *       created between boxes. If overlaps are undesirable and you are
- *       willing to relax the minimum size constraints, set this parameter
- *       true.  By default, it is false.
+ *       In order to enforce minimum patch size restrictions, boxes are grown
+ *       in gridding operations, which can make them overlap.  The gridding
+ *       algorithm then removes the overlaps: it merges overlapping boxes, or
+ *       splits them into boxes at least the ghost width wide, or else trims
+ *       one of them.  A split or a trim can leave patches smaller than the
+ *       minimum size, and a trim can leave them narrower than the ghost
+ *       width away from the domain boundary.  It stops if such a patch would
+ *       lie within the ghost width of the domain boundary.  Set this
+ *       parameter true to grow boxes only in periodic directions, which
+ *       leaves boxes smaller than the minimum size instead of growing them.
+ *       By default, it is false.
  *
  *    - \b    check_nonrefined_tags
  *       How to resolve user-specified tags that violates proper nesting.
@@ -227,9 +236,10 @@ namespace SAMRAI {
  *       exception).
  *       The default is 'i'.  The check for overlapping patches may be
  *       expensive, so the use of 'w' and 'e' is recommended only for debugging
- *       purposes.  To prevent the creation of any levels with overlapping 
- *       patches, see the input flag
- *       "allow_patches_smaller_than_minimum_size_to_prevent_overlaps" 
+ *       purposes.  The gridding algorithm removes overlaps among the
+ *       patches it generates (see
+ *       "allow_patches_smaller_than_minimum_size_to_prevent_overlaps"), so
+ *       the check finds overlaps only among user-supplied boxes.
  *
  *    - \b    keep_unchanged_levels
  *       If true, a regrid keeps an existing level, the same PatchLevel object
@@ -697,6 +707,73 @@ private:
       const int coarse_level_number ) const;
 
    /*
+    * Remove overlaps among the new boxes of level fine_level_number, in the
+    * coarse index space: merge an overlapping pair and every box its
+    * bounding box intersects into that box, if the cells added lie in
+    * nesting_domain and in tagged_level, the level whose tags made the
+    * boxes, and the group fills at least the combine efficiency of it; or
+    * cover the pair's union by boxes that do not overlap; or trim the
+    * smaller box, or else the larger one, allowing narrow pieces away from
+    * the domain boundary.  If both trims would stop, merge anyway when the
+    * cells added lie in nesting_domain, whatever tagged_level and the
+    * efficiency, and coarser_level, the level below tagged_level or null,
+    * contains the merged box grown by the proper nesting buffer and
+    * coarsened; otherwise stop.  No new box may lie within min_width of a
+    * boundary face of physical_domain that it does not touch, since only
+    * boxes that touch a face get boundary boxes there.
+    */
+   void resolveOverlappingBoxes(
+      hier::BoxList<DIM>& boxes,
+      const hier::BoxList<DIM>& nesting_domain,
+      const hier::BoxTree<DIM>& tagged_level,
+      const tbox::Pointer< hier::PatchLevel<DIM> > coarser_level,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& min_width,
+      const int fine_level_number) const;
+
+   /*
+    * Return true if box is narrower than min_width in some direction and
+    * lies within min_width of the boundary of physical_domain; otherwise,
+    * return false.
+    */
+   static bool narrowNearBoundary(
+      const hier::Box<DIM>& box,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& min_width);
+
+   /*
+    * Return true if box comes before other in the order of lower corners
+    * and then upper corners, compared in direction 0 first; otherwise,
+    * return false.
+    */
+   static bool boxPrecedes(
+      const hier::Box<DIM>& box,
+      const hier::Box<DIM>& other);
+
+   /*
+    * Return true if box lies within min_width of a boundary face of
+    * physical_domain that it does not touch, as
+    * BoxUtilities::extendBoxToDomainBoundary() would extend it;
+    * otherwise, return false.
+    */
+   static bool reachesBoundaryUntouched(
+      const hier::Box<DIM>& box,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& min_width);
+
+   /*
+    * Set boxes to array with the boxes in group replaced by merged at the
+    * position of box a, and return the number of boxes before box a that
+    * remain.
+    */
+   static int replaceGroupByMergedBox(
+      hier::BoxList<DIM>& boxes,
+      const hier::BoxArray<DIM>& array,
+      const std::vector<bool>& group,
+      int a,
+      const hier::Box<DIM>& merged);
+
+   /*
     * Return true if a regrid may keep old_level: it exists, and new_boxes,
     * in order, and new_mapping equal its own; otherwise, return false.
     */
@@ -927,15 +1004,15 @@ private:
     * are smaller than the specified minimum box size, which is generally
     * the max ghost width.  But intersecting boxes with the proper nesting
     * buffer may create boxes smaller than the specified minimum size.  The
-    * default behavior is to grow these boxes to meet the constraint and,
-    * in the process, some overlapping boxes may be constructed.
+    * default behavior is to grow these boxes to meet the constraint, which
+    * can make boxes overlap; resolveOverlappingBoxes() then removes the
+    * overlaps.
     *
-    * To avoid this behavior, the
+    * Setting the
     * "allow_patches_smaller_than_minimum_size_to_prevent_overlaps"
-    * option may be set true.  Setting it true relaxes the min box size
-    * constraint so there may be boxes that are less than the specified min
-    * box size, but it will avoid generating overlapping boxes. It is
-    * by default set false.
+    * option true grows boxes only in periodic directions instead, which
+    * leaves boxes smaller than the specified min box size.  It is by
+    * default false.
     */
    bool d_allow_patches_smaller_than_minimum_size_to_prevent_overlaps;
 
@@ -1028,6 +1105,7 @@ private:
    tbox::Pointer<tbox::Timer> t_box_massage;
    tbox::Pointer<tbox::Timer> t_enforce_nesting;
    tbox::Pointer<tbox::Timer> t_extend_to_domain_boundary;
+   tbox::Pointer<tbox::Timer> t_resolve_overlapping_boxes;
    tbox::Pointer<tbox::Timer> t_regrid_finer_create;
 
    // The following are not yet implemented:
