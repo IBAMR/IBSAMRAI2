@@ -193,6 +193,8 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
                      d_dst_level,
                      d_boundary_fill_ghost_width);
 
+   findFillBoxesOutsideDomain(fill_boxes);
+
    tbox::Array< xfer::FillBoxSet<DIM> >
       unfilled_boxes(dst_level->getNumberOfPatches());
 
@@ -1029,14 +1031,6 @@ template<int DIM> void RefineSchedule<DIM>::recursiveFill(
    }
 }
 
-/*
-**************************************************************************
-*                                                                        *
-* Fill the physical boundaries of the specified level with data.         *
-*                                                                        *
-**************************************************************************
-*/
-
 template<int DIM> void RefineSchedule<DIM>::findFillBoxesOutsideDomain(
    const tbox::Array< xfer::FillBoxSet<DIM> >& fill_boxes)
 {
@@ -1123,6 +1117,14 @@ template<int DIM> void RefineSchedule<DIM>::checkFillBoxesOutsideDomain()
    d_patches_outside_domain.resizeArray(0);
    d_fill_boxes_outside_domain.resizeArray(0);
 }
+
+/*
+**************************************************************************
+*                                                                        *
+* Fill the physical boundaries of the specified level with data.         *
+*                                                                        *
+**************************************************************************
+*/
 
 template<int DIM> void RefineSchedule<DIM>::fillPhysicalBoundaries(
    tbox::Pointer< hier::PatchLevel<DIM> > level,
