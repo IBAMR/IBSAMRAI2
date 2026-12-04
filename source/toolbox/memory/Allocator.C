@@ -2,8 +2,11 @@
 #include "tbox/Utilities.h"
 
 #include <cmath>
-#include <deque>
 #include <cstdlib>
+#include <iterator>
+#include <list>
+#include <map>
+#include <new>
 #include <vector>
 
 namespace SAMRAI {
@@ -26,8 +29,19 @@ void stop_on_failed_allocation(const std::size_t n_bytes)
  */
 static bool s_is_available = false;
 
-constexpr std::size_t s_large_threshold = 4 * 1024 * 1024;
-constexpr std::size_t s_n_large_blocks = 128;
+/**
+ * Requests up to 2 MiB use a block of the next power of two. A larger request
+ * uses a block of exactly its size.
+ *
+ * Free blocks above 2 MiB stay in a list in the order they were freed. When
+ * their total exceeds the peak of the bytes in large blocks in use, the oldest
+ * return to the system. A second index finds the most recently freed block of
+ * a given size without searching the list.
+ */
+constexpr std::size_t s_large_threshold = 2 * 1024 * 1024;
+std::size_t s_large_bytes_in_use = 0;
+std::size_t s_large_bytes_peak = 0;
+std::size_t s_large_bytes_free = 0;
 
 std::size_t get_block_id(const std::size_t block_size) {
   return (block_size < 2 ? 0 : std::ilogb(block_size - 1) + 1);
@@ -45,11 +59,9 @@ std::size_t get_block_id(const std::size_t block_size) {
  *
  * Rather than allocating on the heap, create these objects in static buffers to
  * decrease the chance a second exception (std::bad_alloc) is thrown if we
- * allocate during stack unwinding. std::deque's default ctor allocates memory
- * so we cannot work around that case, but since that's only for large buffers
- * it is unlikely to happen (e.g., we would have to run out of memory, throw an
- * exception, and then try to allocate a large array for the first time) during
- * error processing so, if that occurs, let the application terminate.
+ * allocate during stack unwinding. Caching a freed large block allocates a list
+ * node and an index node. Since deallocation runs in destructors, a failure
+ * there returns the block to the system instead of throwing.
  */
 std::vector<std::vector<void *>> *&
 get_block_stacks()
@@ -60,13 +72,28 @@ get_block_stacks()
   return s_block_stacks;
 }
 
-std::deque<std::pair<void*, std::size_t>> *&
+// Free large blocks and their sizes, oldest first.
+using large_block_list = std::list<std::pair<void *, std::size_t>>;
+
+// Free large blocks by size. Blocks of one size are in the order they were
+// freed, since std::multimap inserts after the elements with the same key.
+using large_block_index =
+  std::multimap<std::size_t, large_block_list::iterator>;
+
+large_block_list *&
 get_large_blocks()
 {
-  using deque_type = std::deque<std::pair<void*, std::size_t>>;
-  alignas(deque_type) static char buffer[sizeof(deque_type)];
-  static auto *s_large_blocks = new(buffer) deque_type();
+  alignas(large_block_list) static char buffer[sizeof(large_block_list)];
+  static auto *s_large_blocks = new(buffer) large_block_list();
   return s_large_blocks;
+}
+
+large_block_index *&
+get_large_blocks_by_size()
+{
+  alignas(large_block_index) static char buffer[sizeof(large_block_index)];
+  static auto *s_large_blocks_by_size = new(buffer) large_block_index();
+  return s_large_blocks_by_size;
 }
 }
 
@@ -96,7 +123,9 @@ Allocator::~Allocator() {
   // avoid problems, clear data and set the boolean to false
   (*get_block_stacks()).~vector();
   get_block_stacks() = nullptr;
-  (*get_large_blocks()).~deque();
+  (*get_large_blocks_by_size()).~large_block_index();
+  get_large_blocks_by_size() = nullptr;
+  (*get_large_blocks()).~large_block_list();
   get_large_blocks() = nullptr;
   s_is_available = false;
 }
@@ -114,10 +143,10 @@ Allocator::internal_allocate(std::size_t n_bytes) {
      return std::make_pair(true, block);
   }
 
-  const auto block_id = get_block_id(n_bytes);
-  const std::size_t allocation_size = std::size_t(1) << block_id;
-  TBOX_ASSERT(allocation_size >= n_bytes);
-  if (allocation_size < s_large_threshold) {
+  if (n_bytes <= s_large_threshold) {
+    const auto block_id = get_block_id(n_bytes);
+    const std::size_t allocation_size = std::size_t(1) << block_id;
+    TBOX_ASSERT(allocation_size >= n_bytes);
     auto &block_stacks = *get_block_stacks();
     if (block_id >= block_stacks.size()) {
       block_stacks.resize(block_id + 1);
@@ -137,26 +166,29 @@ Allocator::internal_allocate(std::size_t n_bytes) {
     block_stacks[block_id].pop_back();
     return std::make_pair(new_allocation, block);
   } else {
-    auto &large_blocks = *get_large_blocks();
-    auto it = large_blocks.end();
-    for (std::size_t i = 0; i < large_blocks.size(); ++i) {
-        if (large_blocks[i].second == n_bytes) {
-            it = large_blocks.begin() + i;
-            break;
-        }
+    s_large_bytes_in_use += n_bytes;
+    if (s_large_bytes_in_use > s_large_bytes_peak) {
+      s_large_bytes_peak = s_large_bytes_in_use;
     }
 
-    if (it == large_blocks.end()) {
-        auto *block = std::malloc(n_bytes);
-        if (block == nullptr) {
-            stop_on_failed_allocation(n_bytes);
-        }
-        return std::make_pair(true, block);
-    } else {
-        auto *block = it->first;
-        large_blocks.erase(it);
-        return std::make_pair(false, block);
+    // Reuse the most recently freed block of this size: the last entry in
+    // the index with this size.
+    auto &by_size = *get_large_blocks_by_size();
+    const auto same_size = by_size.equal_range(n_bytes);
+    if (same_size.first != same_size.second) {
+      const auto newest = std::prev(same_size.second);
+      auto *block = newest->second->first;
+      get_large_blocks()->erase(newest->second);
+      by_size.erase(newest);
+      s_large_bytes_free -= n_bytes;
+      return std::make_pair(false, block);
     }
+
+    auto *block = std::malloc(n_bytes);
+    if (block == nullptr) {
+      stop_on_failed_allocation(n_bytes);
+    }
+    return std::make_pair(true, block);
   }
 }
 
@@ -167,16 +199,13 @@ Allocator::internal_deallocate(void *buffer, std::size_t n_bytes) {
     // destructed
     std::free(buffer);
   } else {
-    const auto block_id = get_block_id(n_bytes);
-    const std::size_t allocation_size = std::size_t(1) << block_id;
-    TBOX_ASSERT(allocation_size >= n_bytes);
-    if (allocation_size < s_large_threshold) {
+    if (n_bytes <= s_large_threshold) {
       auto &block_stacks = *get_block_stacks();
       block_stacks[get_block_id(n_bytes)].push_back(buffer);
-      // Every so often, partially clear the cache to ensure massive allocations
-      // aren't sticking around. This is based on some profiling which shows
-      // that, over 100 time steps and 8 processors, we allocate about 500k
-      // small things and 20k large things
+      // Every 65536th release of a small block, return three quarters of the
+      // free blocks of each size to the system, so that blocks freed in bulk
+      // do not stay cached. Profiling over 100 time steps on 8 processors
+      // counted about 500k small and 20k large allocations.
       static std::size_t counter = 0;
       ++counter;
       if (counter % 65536 == 0) {
@@ -190,24 +219,34 @@ Allocator::internal_deallocate(void *buffer, std::size_t n_bytes) {
           }
       }
     } else {
+      TBOX_ASSERT(s_large_bytes_in_use >= n_bytes);
+      s_large_bytes_in_use -= n_bytes;
       auto &large_blocks = *get_large_blocks();
-      if (large_blocks.size() == s_n_large_blocks) {
-        std::free(large_blocks.front().first);
-        large_blocks.pop_front();
+      auto &by_size = *get_large_blocks_by_size();
+      try {
+        large_blocks.emplace_back(buffer, n_bytes);
+      } catch (const std::bad_alloc &) {
+        std::free(buffer);
+        return;
       }
-
-      // same
-      static std::size_t counter = 0;
-      ++counter;
-      if (counter % 1024 == 0) {
-          const auto n_frees = large_blocks.size() / 4;
-          for (std::size_t i = 0; i < n_frees; ++i) {
-              std::free(large_blocks.front().first);
-              large_blocks.pop_front();
-          }
+      try {
+        by_size.emplace(n_bytes, std::prev(large_blocks.end()));
+      } catch (const std::bad_alloc &) {
+        large_blocks.pop_back();
+        std::free(buffer);
+        return;
       }
-
-      large_blocks.emplace_back(buffer, n_bytes);
+      s_large_bytes_free += n_bytes;
+      while (s_large_bytes_free > s_large_bytes_peak) {
+        // The oldest free block is also the first entry of its size.
+        const auto oldest = large_blocks.begin();
+        const auto entry = by_size.lower_bound(oldest->second);
+        TBOX_ASSERT(entry != by_size.end() && entry->second == oldest);
+        by_size.erase(entry);
+        std::free(oldest->first);
+        s_large_bytes_free -= oldest->second;
+        large_blocks.erase(oldest);
+      }
     }
   }
 }
