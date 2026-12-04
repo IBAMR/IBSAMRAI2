@@ -748,6 +748,32 @@ private:
    void checkOverlappingPatches(
       const tbox::Pointer<hier::PatchLevel<DIM> > &level);
 
+   /*!
+    * @brief Stop if a patch of the level that touches no regular boundary
+    * has a ghost cell outside the domain grown by the periodic shift.
+    */
+   void checkPatchesWithoutBoundaryContact(
+      const tbox::Pointer< hier::PatchLevel<DIM> >& level,
+      const hier::IntVector<DIM>& ghosts) const;
+
+   /*
+    * Return the cells of the ghost box of box that lie outside the boxes
+    * of tree.
+    */
+   static hier::BoxList<DIM> cellsOutsideDomain(
+      const hier::Box<DIM>& box,
+      const hier::IntVector<DIM>& ghosts,
+      const hier::BoxTree<DIM>& tree);
+
+   /*
+    * Return cell moved into the index range of bounding_box in each
+    * direction in which periodic_shift is nonzero.
+    */
+   static hier::Index<DIM> movePeriodicCellIntoDomain(
+      const hier::Index<DIM>& cell,
+      const hier::Box<DIM>& bounding_box,
+      const hier::IntVector<DIM>& periodic_shift);
+
 
    /*
     * Temporary method to sort box, used in performance comparison
