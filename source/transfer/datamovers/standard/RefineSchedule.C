@@ -491,6 +491,27 @@ template<int DIM> void RefineSchedule<DIM>::reset(
 #ifdef DEBUG_CHECK_ASSERTIONS
    TBOX_ASSERT(!refine_classes.isNull());
 #endif
+   const int num_refine_classes =
+      refine_classes->getNumberOfEquivalenceClasses();
+   int iri = 0;
+   for (int nc = 0; nc < num_refine_classes; nc++) {
+      for (typename tbox::List<
+              typename xfer::RefineClasses<DIM>::Data>::Iterator
+              l(refine_classes->getIterator(nc)); l; l++, iri++) {
+         if ((iri < d_omits_copies_within_patches.getSize()) &&
+             d_omits_copies_within_patches[iri] &&
+             (l().d_src != l().d_scratch)) {
+            tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+               d_dst_level->getPatchDescriptor();
+            TBOX_ERROR("RefineSchedule<DIM>::reset():  source and scratch"
+                       << " data that were the same must\nstay the same when"
+                       << " a schedule fills a level from itself: "
+                       << descriptor->mapIndexToName(l().d_src) << ", "
+                       << descriptor->mapIndexToName(l().d_scratch)
+                       << ".\nCreate a new schedule instead." << std::endl);
+         }
+      }
+   }
    setRefineItems(refine_classes);
    if (!d_coarse_schedule.isNull()) {
       d_coarse_schedule->reset(refine_classes);
@@ -1406,6 +1427,16 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
    TBOX_ASSERT(fill_boxes.getSize() == dst_level->getNumberOfPatches());
    TBOX_ASSERT(unfilled_boxes.getSize() == dst_level->getNumberOfPatches());
 #endif
+
+   /*
+    * Record the refine items whose copies from each patch to itself are
+    * left out (see constructScheduleTransactions()).
+    */
+   d_omits_copies_within_patches.resizeArray(d_number_refine_items);
+   for (int iri = 0; iri < d_number_refine_items; iri++) {
+      d_omits_copies_within_patches[iri] = (dst_level == src_level) &&
+         (d_refine_items[iri]->d_src == d_refine_items[iri]->d_scratch);
+   }
 
    if (s_schedule_generation_method == "ORIG_NSQUARED") {
 
