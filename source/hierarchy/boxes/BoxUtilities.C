@@ -15,6 +15,14 @@
 
 #include <stdlib.h>
 
+#include <algorithm>
+#include <climits>
+#include <cstdint>
+#include <iterator>
+#include <vector>
+
+#include "BoxTree.h"
+#include "tbox/Pointer.h"
 #include "tbox/SAMRAI_MPI.h"
 #include "tbox/PIO.h"
 #include "tbox/Utilities.h"
@@ -1676,23 +1684,85 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
 
    box_list_array.resizeArray(nb);
 
-   // Copy boxes into a list to preserve the original box array.
-   BoxList<DIM> box_list(boxes);
+   // remaining_boxes[j] contains the boxes that cover the part of box j
+   // outside every box processed so far.
+   tbox::Array< BoxList<DIM> > remaining_boxes(nb);
+   std::vector<int> empty_box_indices;
+   for (int j = 0; j < nb; j++) {
+      remaining_boxes[j].appendItem(boxes[j]);
+      if (boxes[j].empty()) {
+         empty_box_indices.push_back(j);
+      }
+   }
 
-   // Remove portion of index space represented by array box from list.
-   // Keep unique pieces on box list.
+   /*
+    * The overlapping boxes are found with a BoxTree unless the bounding
+    * box of the boxes, grown by one cell, reaches past INT_MAX/2 cells
+    * from the origin or spans more than INT_MAX/2 cells in some
+    * direction.  BoxTreeNode finds the midpoint of a span by adding its
+    * two ends, so that sum could otherwise overflow.  Without a tree,
+    * every later box is checked.
+    */
+   bool use_tree = true;
+   const Box<DIM> bounding_box = boxes.getBoundingBox();
+   for (int id = 0; id < DIM; id++) {
+      const std::int64_t lower =
+         static_cast<std::int64_t>(bounding_box.lower(id)) - 1;
+      const std::int64_t upper =
+         static_cast<std::int64_t>(bounding_box.upper(id)) + 1;
+      if ( (lower < -(INT_MAX/2)) || (upper > INT_MAX/2) ||
+           (upper - lower + 1 > INT_MAX/2) ) {
+         use_tree = false;
+      }
+   }
+   tbox::Pointer< BoxTree<DIM> > tree;
+   if (use_tree) {
+      tree = new BoxTree<DIM>(boxes);
+   }
+
+   tbox::Array<int> overlap_indices;
+   std::vector<int> later_overlap_indices, indices_to_check;
    for (int ib = 0; ib < nb; ib++) {
-      Box<DIM> remove = boxes[ib];
+      // Move the remaining boxes inside box ib to box_list_array[ib], then
+      // remove box ib from the boxes that overlap it.
+      const Box<DIM>& remove = boxes[ib];
 
-      for (typename tbox::List<Box<DIM> >::Iterator l(box_list); l; l++) {
-         Box<DIM> intersection = remove * l();
-         if (intersection == l()) {
-            box_list_array[ib].appendItem(l());
+      later_overlap_indices.clear();
+      if (use_tree) {
+         tree->findOverlapIndices(overlap_indices, remove);
+         // Nonempty boxes before ib have no remaining boxes.
+         for (int i = 0; i < overlap_indices.getSize(); i++) {
+            if (overlap_indices[i] >= ib) {
+               later_overlap_indices.push_back(overlap_indices[i]);
+            }
+         }
+      } else {
+         for (int j = ib; j < nb; j++) {
+            if (boxes[j].intersects(remove)) {
+               later_overlap_indices.push_back(j);
+            }
+         }
+      }
+
+      // An empty box lies inside every box, so every empty box is checked;
+      // the tree finds none of them.
+      indices_to_check.clear();
+      std::merge(later_overlap_indices.begin(), later_overlap_indices.end(),
+                 empty_box_indices.begin(), empty_box_indices.end(),
+                 std::back_inserter(indices_to_check));
+      for (std::size_t c = 0; c < indices_to_check.size(); c++) {
+         for (typename tbox::List<Box<DIM> >::Iterator
+                 l(remaining_boxes[indices_to_check[c]]); l; l++) {
+            if ((remove * l()) == l()) {
+               box_list_array[ib].appendItem(l());
+            }
          }
       }
       box_list_array[ib].coalesceBoxes();
 
-      box_list.removeIntersections(remove);
+      for (std::size_t c = 0; c < later_overlap_indices.size(); c++) {
+         remaining_boxes[later_overlap_indices[c]].removeIntersections(remove);
+      }
    }
 }
 
