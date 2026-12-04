@@ -967,7 +967,8 @@ template<int DIM> tbox::Pointer< BoxTop<DIM> > PatchLevel<DIM>::getBoxTop()
  * ************************************************************************
  */
 
-template<int DIM> tbox::Pointer< BoxTree<DIM> > PatchLevel<DIM>::getBoxTree()
+template<int DIM> tbox::Pointer< BoxTree<DIM> >
+PatchLevel<DIM>::getBoxTree() const
 {
    if (d_box_tree.isNull()) {
       d_box_tree = new BoxTree<DIM>(d_boxes, d_shifts, d_mapping);
