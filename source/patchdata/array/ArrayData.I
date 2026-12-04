@@ -95,33 +95,6 @@ size_t ArrayData<DIM,TYPE>::getSizeOfData(
 }
 
 template<int DIM, class TYPE> inline
-int ArrayData<DIM,TYPE>::getDataStreamSize(
-   const hier::BoxList<DIM>& boxes,
-   const hier::IntVector<DIM>& source_shift) const
-{
-   (void) source_shift;
-
-   const int nelements = boxes.getTotalSizeOfBoxes();
-
-   if (typeid(TYPE) == typeid(bool)) {
-      return(tbox::AbstractStream::sizeofBool(d_depth * nelements));
-   } else if (typeid(TYPE) == typeid(char)) {
-      return(tbox::AbstractStream::sizeofChar(d_depth * nelements));
-   } else if (typeid(TYPE) == typeid(dcomplex)) {
-      return(tbox::AbstractStream::sizeofDoubleComplex(d_depth * nelements));
-   } else if (typeid(TYPE) == typeid(double)) {
-      return(tbox::AbstractStream::sizeofDouble(d_depth * nelements));
-   } else if (typeid(TYPE) == typeid(float)) {
-      return(tbox::AbstractStream::sizeofFloat(d_depth * nelements));
-   } else if (typeid(TYPE) == typeid(int)) {
-      return(tbox::AbstractStream::sizeofInt(d_depth * nelements));
-   } 
-
-   TBOX_ERROR("ArrayData::getDataStreamSize() -- Invalid type" << std::endl);
-   return 0;
-}
-
-template<int DIM, class TYPE> inline
 bool ArrayData<DIM,TYPE>::canEstimateStreamSizeFromBox()
 {
   if ( ( typeid(TYPE) == typeid(bool) ) ||
