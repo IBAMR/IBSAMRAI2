@@ -2048,6 +2048,14 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
    TBOX_ASSERT(!src_level.isNull());
 #endif
 
+   /*
+    * A destination patch with no fill boxes receives no transactions.
+    */
+
+   if (fill_boxes.isEmpty()) {
+      return;
+   }
+
    if (d_src_masks.getNumberOfBoxes() < d_max_fill_boxes) {
       d_src_masks.resizeBoxArray(0);
       d_src_masks.resizeBoxArray(d_max_fill_boxes);
@@ -2112,6 +2120,19 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
 
 	 const hier::IntVector<DIM>& dst_gcw = dst_pdf->getGhostCellWidth();
 
+	 /*
+	  * The ghost box of the destination patch and the box geometries
+	  * do not depend on the fill box, so compute them once for each
+	  * periodic shift and equivalence class.
+	  */
+
+	 const hier::Box<DIM> dst_ghost_box(
+	    hier::Box<DIM>::grow(dst_box, dst_gcw));
+	 tbox::Pointer< hier::BoxGeometry<DIM> > dst_geometry =
+	    dst_pdf->getBoxGeometry(dst_box);
+	 tbox::Pointer< hier::BoxGeometry<DIM> > src_geometry =
+	    src_pdf->getBoxGeometry(src_box);
+
          /*
           * Iterate over boxes in fill box list for destination patch.
           * Then, calculate the src_mask and overlap for each fill box.
@@ -2134,8 +2155,7 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
              * boxes are generated using the largest ghost width.
              */
 
-            hier::Box<DIM> dst_fill_box(hier::Box<DIM>::grow(dst_box, dst_gcw));
-            dst_fill_box = dst_fill_box * fill_box;
+            const hier::Box<DIM> dst_fill_box(dst_ghost_box * fill_box);
 
             hier::Box<DIM> test_mask(dst_fill_box*shifted);
             if ( test_mask.empty() &&
@@ -2149,8 +2169,8 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
 
             tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
                rep_item.d_var_fill_pattern->calculateOverlapOnLevel(
-                  *dst_pdf->getBoxGeometry(dst_box),
-                  *src_pdf->getBoxGeometry(src_box),
+                  *dst_geometry,
+                  *src_geometry,
                   dst_box,
                   src_mask,
                   true, shift,
