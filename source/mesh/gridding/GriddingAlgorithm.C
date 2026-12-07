@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <fstream>
+#include <vector>
 #include "Box.h"
 #include "BoxArray.h"
 #include "BoxList.h"
@@ -187,6 +188,7 @@ template<int DIM> GriddingAlgorithm<DIM>::GriddingAlgorithm(
    d_barrier_before_clustering = false;
    d_sort_boxes_after_clustering = false;
    d_coalesce_boxes = true;
+   d_tile_size = hier::IntVector<DIM>(0);
 
    d_extend_tags_to_bdry = false;
 
@@ -269,6 +271,7 @@ template<int DIM> GriddingAlgorithm<DIM>::GriddingAlgorithm(
 
   d_proper_nesting_boxes.resizeArray(d_max_levels);
   d_proper_nesting_complement.resizeArray(d_max_levels);
+  d_tile_nesting_complement.resizeArray(d_max_levels);
   d_bdry_sched_tags.resizeArray(d_max_levels);
 
   if (d_read_dumped_level_boxes) {
@@ -746,7 +749,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeFinerLevel(
          findRefinementBoxes(fine_boxes,
                              mapping,
                              patch_hierarchy,
-                             level_number);
+                             level_number,
+                             levelCanBeRefined(fine_level_number));
 
          /*
           * Deallocate tag arrays and schedule -- no longer needed.
@@ -1141,6 +1145,23 @@ template<int DIM> void GriddingAlgorithm<DIM>::regridFinerLevel(
             second_fine_boxes.coarsen(getRatioToCoarserLevel(fine_level_number+1)*
                                         getRatioToCoarserLevel(fine_level_number));
             setTagsOnLevel(d_true_tag, patch_level, d_tag_indx, second_fine_boxes);
+
+            /*
+             * With tiles, also tag the periodic images of these boxes, so
+             * that nesting holds across periodic boundaries.
+             */
+            if ( d_tile_size.max() > 0 ) {
+               hier::BoxList<DIM> images;
+               appendPeriodicImages(
+                  images, hier::BoxList<DIM>(second_fine_boxes),
+                  hierarchy->getGridGeometry()->getPeriodicShift(
+                     patch_level->getRatio()),
+                  patch_level->getPhysicalDomain());
+               if ( !images.isEmpty() ) {
+                  setTagsOnLevel(d_true_tag, patch_level, d_tag_indx,
+                                 hier::BoxArray<DIM>(images));
+               }
+            }
 	 }
 
          if ( d_extend_tags_to_bdry ) {
@@ -1579,7 +1600,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::readLevelBoxes(
 * level domain squeezed in by its proper nesting buffer.                *
 * The proper nesting for each finer level is the previous one,          *
 * squeezed in by the buffer of the finer level.  This method            *
-* computes the complements of those proper nestings.                    *
+* computes the complements of those proper nestings.  If tile_size is  *
+* set, it also computes d_tile_nesting_complement.                      *
 *                                                                       *
 *************************************************************************
 */
@@ -1629,6 +1651,15 @@ template<int DIM> void GriddingAlgorithm<DIM>::findProperNestingData(
        */
 
       complement.grow(getProperNestingBuffer(ln));
+
+      /*
+       * The tile code below needs the grown complement before clipping.
+       */
+      hier::BoxList<DIM> grown_complement;
+      if ( (d_tile_size.max() > 0) && (ln == base_ln) ) {
+         grown_complement = complement;
+      }
+
       t_intersect_boxes_find_proper->start();
       complement.intersectBoxes( level->getPhysicalDomain() );
       t_intersect_boxes_find_proper->stop();
@@ -1637,6 +1668,66 @@ template<int DIM> void GriddingAlgorithm<DIM>::findProperNestingData(
       t_remove_intersections_find_proper->start();
       propernest.removeIntersections(complement);
       t_remove_intersections_find_proper->stop();
+
+      /*
+       * With tiles, each level is built from the rounded complement of the
+       * coarser level rather than from proper_nesting_complement, so that
+       * rounding to tiles cannot break nesting.  Above the base level, the
+       * domain outside the existing level is added, since tags exist only
+       * on the level.
+       */
+      if ( (d_tile_size.max() > 0) && levelCanBeRefined(ln) ) {
+         const hier::BoxArray<DIM> &level_domain = level->getPhysicalDomain();
+
+         if ( ln > base_ln ) {
+            grown_complement = d_tile_nesting_complement[ln-1];
+            grown_complement.refine(getRatioToCoarserLevel(ln));
+            grown_complement.grow(getProperNestingBuffer(ln));
+         }
+
+         hier::BoxList<DIM> &tile_complement = d_tile_nesting_complement[ln];
+         tile_complement = grown_complement;
+         if ( ln > base_ln ) {
+            /*
+             * Cut the part of the domain in the bounding box of the level
+             * into small blocks, so that removing the level from each block
+             * is cheap.
+             */
+            const hier::Box<DIM> level_box =
+               level->getBoxes().getBoundingBox();
+            const hier::IntVector<DIM> block_size = d_tile_size * 4;
+            hier::BoxList<DIM> outside_level(level_domain);
+            outside_level.removeIntersections(level_box);
+            for (int b = 0; b < level_domain.size(); b++) {
+               const hier::Box<DIM> region = level_domain[b] * level_box;
+               if ( region.empty() ) {
+                  continue;
+               }
+               const hier::Box<DIM> blocks =
+                  hier::Box<DIM>::coarsen(region, block_size);
+               for ( typename hier::Box<DIM>::Iterator bi(blocks); bi; bi++ ) {
+                  const hier::Box<DIM> block =
+                     hier::Box<DIM>::refine(hier::Box<DIM>(bi(), bi()),
+                                            block_size) * region;
+                  outside_level.appendItem(block);
+               }
+            }
+            level->getBoxTree()->removeIntersections(outside_level);
+            tile_complement.unionBoxes(outside_level);
+         }
+
+         appendPeriodicImages(
+            tile_complement, grown_complement,
+            hierarchy->getGridGeometry()->getPeriodicShift(level->getRatio()),
+            level_domain);
+
+         const hier::IntVector<DIM> tile_size =
+            d_tile_size / getRatioToCoarserLevel(ln+1);
+         tile_complement.intersectBoxes( level_domain );
+         tile_complement.coarsen(tile_size);
+         tile_complement.refine(tile_size);
+         tile_complement.intersectBoxes( level_domain );
+      }
 
       ++ln;
 
@@ -1972,7 +2063,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
    hier::BoxArray<DIM>& fine_boxes,
    hier::ProcessorMapping& mapping,
    const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
-   const int coarse_level_number ) const
+   const int coarse_level_number,
+   const bool grow_tags ) const
 {
 #ifdef DEBUG_CHECK_ASSERTIONS
    TBOX_ASSERT( (coarse_level_number >= 0)
@@ -2026,6 +2118,42 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
 
    if ( d_barrier_before_clustering ) {
       tbox::SAMRAI_MPI::barrier();
+   }
+
+   /*
+    * With tiles, the boxes already nest properly and do not overlap, so
+    * they skip the nesting, growing, and extending below.
+    */
+   if ( d_tile_size.max() > 0 ) {
+
+      const hier::IntVector<DIM> ratio =
+         getRatioToCoarserLevel(fine_level_number);
+
+      checkTileSize(hierarchy, coarse_level_number);
+
+      t_find_boxes_containing_tags->start();
+      findTileAlignedBoxes(box_list, level, bounding_box,
+                           coarse_level_number, d_tile_size / ratio,
+                           grow_tags);
+      t_find_boxes_containing_tags->stop();
+
+      if ( d_coalesce_boxes ) {
+         t_coalesce_boxes->start();
+         box_list.coalesceBoxes();
+         t_coalesce_boxes->stop();
+      }
+
+      if ( !box_list.isEmpty() ) {
+         box_list.refine(d_tile_size / ratio);
+         balanceRefinementBoxes(fine_boxes, mapping, box_list,
+                                hierarchy, coarse_level_number,
+                                d_tile_size);
+      } else {
+         fine_boxes = hier::BoxArray<DIM>(box_list);
+      }
+
+      t_find_refinement->stop();
+      return;
    }
 
    t_find_boxes_containing_tags->start();
@@ -2154,42 +2282,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
       t_box_massage->stop();
 
       if ( !box_list.isEmpty() ) {
-         /*
-          * Refine boxes to index space of next finer level and load balance.
-          */
-
-         t_before_load_balance->start();
-
-         box_list.refine(getRatioToCoarserLevel(fine_level_number));
-
-         hier::IntVector<DIM> ratio_to_level_zero =
-            level->getRatio() * getRatioToCoarserLevel(fine_level_number);
-
-         hier::BoxArray<DIM> physical_domain;
-         hierarchy->getGridGeometry()->computePhysicalDomain(physical_domain,
-                                                             ratio_to_level_zero);
-
-         hier::IntVector<DIM> patch_cut_factor(getRatioToCoarserLevel(fine_level_number));
-         // "false" argument: for_building_finer level = false
-         getGriddingParameters(smallest_patch,
-                               smallest_box_to_refine,
-                               largest_patch,
-                               extend_ghosts,
-                               hierarchy,
-                               fine_level_number,
-                               false);
-         t_before_load_balance->stop();
-
-         tbox::SAMRAI_MPI::barrier();
-         t_load_balance->start();
-         d_load_balancer->loadBalanceBoxes(
-            fine_boxes, mapping,
-            box_list, hierarchy, fine_level_number, physical_domain,
-            ratio_to_level_zero,
-            smallest_patch,
-            largest_patch,
-            patch_cut_factor, extend_ghosts);
-         t_load_balance->stop();
+         balanceRefinementBoxes(fine_boxes, mapping, box_list,
+                                hierarchy, coarse_level_number,
+                                getRatioToCoarserLevel(fine_level_number));
       }
 
    } else {
@@ -2199,6 +2294,526 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
    }
 
    t_find_refinement->stop();
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Append the periodic images of boxes, intersected with the domain.     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::appendPeriodicImages(
+   hier::BoxList<DIM>& images,
+   const hier::BoxList<DIM>& boxes,
+   const hier::IntVector<DIM>& period,
+   const hier::BoxArray<DIM>& domain)
+{
+   std::vector< hier::IntVector<DIM> > shifts(1, hier::IntVector<DIM>(0));
+   for (int i = 0; i < DIM; i++) {
+      if ( period(i) > 0 ) {
+         const int num_shifts = (int) shifts.size();
+         for (int s = 0; s < num_shifts; s++) {
+            for (int sign = -1; sign <= 1; sign += 2) {
+               hier::IntVector<DIM> shift(shifts[s]);
+               shift(i) += sign * period(i);
+               shifts.push_back(shift);
+            }
+         }
+      }
+   }
+
+   for (int s = 1; s < (int) shifts.size(); s++) {
+      for ( typename hier::BoxList<DIM>::Iterator bi(boxes); bi; bi++ ) {
+         const hier::Box<DIM> image = hier::Box<DIM>::shift(bi(), shifts[s]);
+         for (int d = 0; d < domain.size(); d++) {
+            const hier::Box<DIM> part = image * domain[d];
+            if ( !part.empty() ) {
+               images.appendItem(part);
+            }
+         }
+      }
+   }
+
+   return;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Refine boxes to the next finer level and load balance them.          *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::balanceRefinementBoxes(
+   hier::BoxArray<DIM>& fine_boxes,
+   hier::ProcessorMapping& mapping,
+   hier::BoxList<DIM>& box_list,
+   const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
+   const int coarse_level_number,
+   const hier::IntVector<DIM>& cut_factor) const
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(!(hierarchy.isNull()));
+   TBOX_ASSERT(!box_list.isEmpty());
+#endif
+
+   const int fine_level_number = coarse_level_number + 1;
+
+   t_before_load_balance->start();
+
+   box_list.refine(getRatioToCoarserLevel(fine_level_number));
+
+   hier::IntVector<DIM> ratio_to_level_zero =
+      hierarchy->getPatchLevel(coarse_level_number)->getRatio()
+      * getRatioToCoarserLevel(fine_level_number);
+
+   hier::BoxArray<DIM> physical_domain;
+   hierarchy->getGridGeometry()->computePhysicalDomain(physical_domain,
+                                                       ratio_to_level_zero);
+
+   hier::IntVector<DIM> smallest_patch;
+   hier::IntVector<DIM> smallest_box_to_refine;
+   hier::IntVector<DIM> largest_patch;
+   hier::IntVector<DIM> extend_ghosts;
+   // "false" argument: for_building_finer level = false
+   getGriddingParameters(smallest_patch,
+                         smallest_box_to_refine,
+                         largest_patch,
+                         extend_ghosts,
+                         hierarchy,
+                         fine_level_number,
+                         false);
+   t_before_load_balance->stop();
+
+   tbox::SAMRAI_MPI::barrier();
+   t_load_balance->start();
+   d_load_balancer->loadBalanceBoxes(
+      fine_boxes, mapping,
+      box_list, hierarchy, fine_level_number, physical_domain,
+      ratio_to_level_zero,
+      smallest_patch,
+      largest_patch,
+      cut_factor, extend_ghosts);
+   t_load_balance->stop();
+
+   return;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Stop if the tile size does not suit the level to be built.           *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::checkTileSize(
+   const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
+   const int coarse_level_number) const
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(!(hierarchy.isNull()));
+   TBOX_ASSERT(d_tile_size.min() > 0);
+#endif
+
+   const int fine_level_number = coarse_level_number + 1;
+   const hier::IntVector<DIM> ratio =
+      getRatioToCoarserLevel(fine_level_number);
+
+   hier::IntVector<DIM> smallest_patch;
+   hier::IntVector<DIM> smallest_box_to_refine;
+   hier::IntVector<DIM> largest_patch;
+   hier::IntVector<DIM> extend_ghosts;
+   // "false" argument: for_building_finer level = false
+   getGriddingParameters(smallest_patch,
+                         smallest_box_to_refine,
+                         largest_patch,
+                         extend_ghosts,
+                         hierarchy,
+                         fine_level_number,
+                         false);
+   const hier::IntVector<DIM> largest_input =
+      getLargestPatchSize(fine_level_number);
+
+   for (int i = 0; i < DIM; i++) {
+      if ( d_tile_size(i) < smallest_patch(i) ) {
+         TBOX_ERROR(d_object_name << ":  "
+                    << "tile_size " << d_tile_size
+                    << " is smaller than the smallest patch size "
+                    << smallest_patch << " of level " << fine_level_number
+                    << ", which is at least the maximum ghost width.");
+      }
+      if ( (largest_input(i) > 0) && (d_tile_size(i) > largest_input(i)) ) {
+         TBOX_ERROR(d_object_name << ":  "
+                    << "tile_size " << d_tile_size
+                    << " is larger than the largest patch size "
+                    << largest_input << " of level " << fine_level_number
+                    << ".");
+      }
+   }
+
+   hier::BoxArray<DIM> physical_domain;
+   hierarchy->getGridGeometry()->computePhysicalDomain(
+      physical_domain,
+      hierarchy->getPatchLevel(coarse_level_number)->getRatio() * ratio);
+   hier::BoxList<DIM> outside_domain(physical_domain);
+   outside_domain.coarsen(d_tile_size);
+   outside_domain.refine(d_tile_size);
+   outside_domain.removeIntersections(hier::BoxList<DIM>(physical_domain));
+   if ( !outside_domain.isEmpty() ) {
+      TBOX_ERROR(d_object_name << ":  "
+                 << "the physical domain of level " << fine_level_number
+                 << " is not a union of tiles of tile_size "
+                 << d_tile_size << ".");
+   }
+
+   return;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Find boxes that cover the tagged tiles of a level.  Every processor   *
+* gathers the tagged tiles of all processors and clusters them, so all  *
+* processors find the same boxes.                                       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::findTileAlignedBoxes(
+   hier::BoxList<DIM>& tile_boxes,
+   const tbox::Pointer< hier::PatchLevel<DIM> > level,
+   const hier::Box<DIM>& bounding_box,
+   const int coarse_level_number,
+   const hier::IntVector<DIM>& tile_size,
+   const bool grow_tags) const
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(!(level.isNull()));
+   TBOX_ASSERT(tile_size.min() > 0);
+#endif
+
+   tile_boxes.clearItems();
+
+   if ( bounding_box.empty() ) {
+      return;
+   }
+
+   const hier::Box<DIM> tile_box =
+      hier::Box<DIM>::coarsen(bounding_box, tile_size);
+   const int num_tiles = tile_box.size();
+
+   std::vector<char> tagged_tiles(num_tiles, 0);
+
+   /*
+    * Flag the tiles that contain tags on the local patches.
+    */
+   math::PatchCellDataBasicOps<DIM,int> dataop;
+   std::vector<int> local_tiles;
+   for ( typename hier::PatchLevel<DIM>::Iterator pi(level); pi; pi++ ) {
+      tbox::Pointer< hier::Patch<DIM> > patch = level->getPatch(*pi);
+      tbox::Pointer< pdat::CellData<DIM,int> > tag_data =
+         patch->getPatchData(d_tag_indx);
+      const hier::Box<DIM>& patch_box = patch->getBox();
+      const hier::Box<DIM> patch_tiles =
+         hier::Box<DIM>::coarsen(patch_box, tile_size);
+      for ( typename hier::Box<DIM>::Iterator ti(patch_tiles); ti; ti++ ) {
+         const int offset = tile_box.offset(ti());
+         if ( !tagged_tiles[offset] ) {
+            const hier::Box<DIM> tile_cells =
+               hier::Box<DIM>::refine(hier::Box<DIM>(ti(), ti()), tile_size)
+               * patch_box;
+            if ( dataop.max(tag_data, tile_cells) > 0 ) {
+               tagged_tiles[offset] = 1;
+               local_tiles.push_back(offset);
+            }
+         }
+      }
+   }
+
+   /*
+    * Gather the offsets of the tagged tiles of all processors.
+    */
+   if ( tbox::SAMRAI_MPI::getNodes() > 1 ) {
+      const int num_local_tiles = (int) local_tiles.size();
+      const int num_all_tiles =
+         tbox::SAMRAI_MPI::sumReduction(num_local_tiles);
+      if ( num_all_tiles > 0 ) {
+         std::vector<int> all_tiles(num_all_tiles);
+         tbox::SAMRAI_MPI::allGather(local_tiles.data(), num_local_tiles,
+                                     all_tiles.data(), num_all_tiles);
+         for (int t = 0; t < num_all_tiles; t++) {
+            tagged_tiles[all_tiles[t]] = 1;
+         }
+      }
+   }
+
+   /*
+    * Exclude the tiles outside the physical domain or in the nesting
+    * complement, and ignore their tags.  Both regions are unions of whole
+    * tiles.
+    */
+   std::vector<char> excluded_tiles(num_tiles, 0);
+   const auto exclude = [&](const hier::BoxList<DIM>& boxes) {
+      for ( typename hier::BoxList<DIM>::Iterator bi(boxes); bi; bi++ ) {
+         const hier::Box<DIM> tiles =
+            hier::Box<DIM>::coarsen(bi(), tile_size) * tile_box;
+         for ( typename hier::Box<DIM>::Iterator ti(tiles); ti; ti++ ) {
+            excluded_tiles[tile_box.offset(ti())] = 1;
+         }
+      }
+   };
+   hier::BoxList<DIM> outside_domain(
+      hier::Box<DIM>::refine(tile_box, tile_size));
+   outside_domain.removeIntersections(
+      hier::BoxList<DIM>(level->getPhysicalDomain()));
+   exclude(outside_domain);
+   exclude(d_tile_nesting_complement[coarse_level_number]);
+
+   int num_ignored = 0;
+   for (int t = 0; t < num_tiles; t++) {
+      if ( tagged_tiles[t] && excluded_tiles[t] ) {
+         tagged_tiles[t] = 0;
+         num_ignored++;
+      }
+   }
+   if ( num_ignored > 0 ) {
+      tbox::plog << d_object_name << ":  ignoring the tags in "
+                 << num_ignored << " tiles of level " << coarse_level_number
+                 << " that violate proper nesting." << std::endl;
+   }
+
+   /*
+    * When the hierarchy is built, grow the tagged tiles of a level that
+    * will be refined, so that the tags of the finer levels, which lie in
+    * these tiles, are not excluded near its edge.  The growth covers the
+    * proper nesting buffers of this level and of each finer level, each
+    * rounded up to tiles of the level after it.  Across a periodic
+    * boundary, the periodic image of a tile is used.
+    */
+   if ( grow_tags ) {
+      const int fine_level_number = coarse_level_number + 1;
+#ifdef DEBUG_CHECK_ASSERTIONS
+      TBOX_ASSERT(levelCanBeRefined(fine_level_number));
+#endif
+      int finest_refined_level = fine_level_number;
+      while ( levelCanBeRefined(finest_refined_level + 1) ) {
+         finest_refined_level++;
+      }
+      hier::IntVector<DIM> growth;
+      for (int i = 0; i < DIM; i++) {
+         int reach = 0;
+         for (int ln = finest_refined_level; ln >= fine_level_number; ln--) {
+            const int ratio = getRatioToCoarserLevel(ln + 1)(i);
+            const int next_tile = d_tile_size(i) / ratio;
+            const int ring = ( (getProperNestingBuffer(ln) + next_tile - 1)
+                               / next_tile ) * next_tile;
+            reach = ring + (reach + ratio - 1) / ratio;
+         }
+         growth(i) = (reach + d_tile_size(i) - 1) / d_tile_size(i);
+         if ( growth(i) < 1 ) {
+            growth(i) = 1;
+         }
+      }
+
+      /*
+       * The period and the lower corner of the domain, in tiles.
+       */
+      const hier::IntVector<DIM> period =
+         level->getGridGeometry()->getPeriodicShift(level->getRatio())
+         / tile_size;
+      const hier::Index<DIM> domain_lower =
+         hier::Box<DIM>::coarsen(
+            level->getPhysicalDomain().getBoundingBox(), tile_size).lower();
+
+      std::vector<char> grown_tiles(tagged_tiles);
+      for ( typename hier::Box<DIM>::Iterator ti(tile_box); ti; ti++ ) {
+         if ( tagged_tiles[tile_box.offset(ti())] ) {
+            hier::Box<DIM> neighbors(ti(), ti());
+            neighbors.grow(growth);
+            for ( typename hier::Box<DIM>::Iterator ni(neighbors); ni; ni++ ) {
+               hier::Index<DIM> tile = ni();
+               for (int i = 0; i < DIM; i++) {
+                  if ( period(i) > 0 ) {
+                     const int k = (tile(i) - domain_lower(i)) % period(i);
+                     tile(i) = domain_lower(i) + (k < 0 ? k + period(i) : k);
+                  }
+               }
+               if ( tile_box.contains(tile) ) {
+                  const int offset = tile_box.offset(tile);
+                  if ( !excluded_tiles[offset] ) {
+                     grown_tiles[offset] = 1;
+                  }
+               }
+            }
+         }
+      }
+      tagged_tiles.swap(grown_tiles);
+   }
+
+   clusterTaggedTiles(tile_boxes, tile_box, tile_box,
+                      tagged_tiles, excluded_tiles,
+                      getEfficiencyTolerance(coarse_level_number));
+
+   return;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Cluster tagged tiles with the Berger-Rigoutsos algorithm.  A box is   *
+* kept if it contains no excluded tile and meets the efficiency         *
+* tolerance.  Otherwise it is split at a hole in the tag signature,     *
+* else at the strongest inflection, else in the middle of its longest   *
+* side.                                                                 *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::clusterTaggedTiles(
+   hier::BoxList<DIM>& tile_boxes,
+   const hier::Box<DIM>& box,
+   const hier::Box<DIM>& tile_box,
+   const std::vector<char>& tagged_tiles,
+   const std::vector<char>& excluded_tiles,
+   const double efficiency_tol)
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(tile_box.contains(box));
+   TBOX_ASSERT((int) tagged_tiles.size() == tile_box.size());
+   TBOX_ASSERT((int) excluded_tiles.size() == tile_box.size());
+#endif
+
+   std::vector<int> signature[DIM];
+   for (int i = 0; i < DIM; i++) {
+      signature[i].assign(box.numberCells(i), 0);
+   }
+   int num_tagged = 0;
+   for ( typename hier::Box<DIM>::Iterator ti(box); ti; ti++ ) {
+      if ( tagged_tiles[tile_box.offset(ti())] ) {
+         num_tagged++;
+         for (int i = 0; i < DIM; i++) {
+            signature[i][ti()(i) - box.lower(i)]++;
+         }
+      }
+   }
+
+   if ( num_tagged == 0 ) {
+      return;
+   }
+
+   /*
+    * Shrink the box to the bounding box of its tags, and trim the
+    * signatures to match.
+    */
+   hier::Box<DIM> tag_box(box);
+   for (int i = 0; i < DIM; i++) {
+      int lo = 0;
+      while ( signature[i][lo] == 0 ) {
+         lo++;
+      }
+      int hi = box.numberCells(i) - 1;
+      while ( signature[i][hi] == 0 ) {
+         hi--;
+      }
+      tag_box.lower(i) = box.lower(i) + lo;
+      tag_box.upper(i) = box.lower(i) + hi;
+      signature[i].erase(signature[i].begin() + hi + 1, signature[i].end());
+      signature[i].erase(signature[i].begin(), signature[i].begin() + lo);
+   }
+   bool has_excluded_tile = false;
+   for ( typename hier::Box<DIM>::Iterator ti(tag_box); ti; ti++ ) {
+      if ( excluded_tiles[tile_box.offset(ti())] ) {
+         has_excluded_tile = true;
+         break;
+      }
+   }
+
+   const double efficiency = ((double) num_tagged)/((double) tag_box.size());
+   if ( !has_excluded_tile && (efficiency >= efficiency_tol) ) {
+      tile_boxes.appendItem(tag_box);
+      return;
+   }
+
+   /*
+    * A single tagged tile is kept above, so tag_box has a side of at least
+    * two tiles.  The tiles up to cut_index in direction cut_dir go to the
+    * lower box.  First, look for the hole nearest the middle of the
+    * longest side that has one.
+    */
+   int cut_dir = -1;
+   int cut_index = 0;
+   int cut_side = -1;
+   int cut_distance = -1;
+   for (int i = 0; i < DIM; i++) {
+      const int n = tag_box.numberCells(i);
+      for (int j = 1; j < n-1; j++) {
+         if ( signature[i][j] == 0 ) {
+            const int distance = tbox::MathUtilities<int>::Abs(2*j - n);
+            if ( (n > cut_side) ||
+                 ((n == cut_side) && (distance < cut_distance)) ) {
+               cut_dir = i;
+               cut_index = tag_box.lower(i) + j - 1;
+               cut_side = n;
+               cut_distance = distance;
+            }
+         }
+      }
+   }
+
+   /*
+    * Next, look for the inflection point with the largest change in the
+    * second difference of a signature.
+    */
+   if ( cut_dir < 0 ) {
+      int cut_jump = 0;
+      for (int i = 0; i < DIM; i++) {
+         const int n = tag_box.numberCells(i);
+         for (int j = 2; j < n-1; j++) {
+            const int lap_lo =
+               signature[i][j] - 2*signature[i][j-1] + signature[i][j-2];
+            const int lap_hi =
+               signature[i][j+1] - 2*signature[i][j] + signature[i][j-1];
+            if ( ((lap_lo < 0) && (lap_hi > 0)) ||
+                 ((lap_lo > 0) && (lap_hi < 0)) ) {
+               const int jump = tbox::MathUtilities<int>::Abs(lap_hi - lap_lo);
+               if ( jump > cut_jump ) {
+                  cut_dir = i;
+                  cut_index = tag_box.lower(i) + j - 1;
+                  cut_jump = jump;
+               }
+            }
+         }
+      }
+   }
+
+   /*
+    * Last, split the longest side in the middle.
+    */
+   if ( cut_dir < 0 ) {
+      int longest = 0;
+      for (int i = 0; i < DIM; i++) {
+         if ( tag_box.numberCells(i) > longest ) {
+            longest = tag_box.numberCells(i);
+            cut_dir = i;
+         }
+      }
+      cut_index = tag_box.lower(cut_dir) + longest/2 - 1;
+   }
+
+   hier::Box<DIM> box_lo(tag_box);
+   hier::Box<DIM> box_hi(tag_box);
+   box_lo.upper(cut_dir) = cut_index;
+   box_hi.lower(cut_dir) = cut_index + 1;
+   clusterTaggedTiles(tile_boxes, box_lo, tile_box,
+                      tagged_tiles, excluded_tiles, efficiency_tol);
+   clusterTaggedTiles(tile_boxes, box_hi, tile_box,
+                      tagged_tiles, excluded_tiles, efficiency_tol);
+
+   return;
 }
 
 /*
@@ -2357,6 +2972,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::printClassData(std::ostream& os) 
       os << "    d_largest_patch_size[" << ln << "] = "
          << d_largest_patch_size[ln] << std::endl;
    }
+
+   os << "d_tile_size = " << d_tile_size << std::endl;
 
    os << "d_write_dumped_level_boxes = " << d_write_dumped_level_boxes << std::endl;
    os << "d_read_dumped_level_boxes = " << d_read_dumped_level_boxes << std::endl;
@@ -2752,6 +3369,35 @@ template<int DIM> void GriddingAlgorithm<DIM>::getFromInput(
    }
    if (db->keyExists("coalesce_boxes")) {
       d_coalesce_boxes = db->getBool("coalesce_boxes");
+   }
+
+   if (db->keyExists("tile_size")) {
+      int* tmp_array = d_tile_size;
+      db->getIntegerArray("tile_size", tmp_array, DIM);
+      if ( !((d_tile_size.min() > 0) ||
+             ((d_tile_size.min() == 0) && (d_tile_size.max() == 0))) ) {
+         TBOX_ERROR(d_object_name << ":  "
+                    << "Key data `tile_size' must be positive in every "
+                    << "direction, or zero in every direction.");
+      }
+   }
+
+   /*
+    * The tiles of each level must coarsen to whole cells of the next
+    * coarser level.
+    */
+   if ( d_tile_size.max() > 0 ) {
+      for (int ln = 1; ln < d_ratio_to_coarser.getSize(); ln++) {
+         for (int i = 0; i < DIM; i++) {
+            if ( d_tile_size(i) % d_ratio_to_coarser[ln](i) != 0 ) {
+               TBOX_ERROR(d_object_name << ":  "
+                          << "Key data `tile_size' " << d_tile_size
+                          << " is not a multiple of the ratio "
+                          << d_ratio_to_coarser[ln] << " of level " << ln
+                          << ".");
+            }
+         }
+      }
    }
 
    d_extend_tags_to_bdry = db->getBoolWithDefault("extend_tags_to_bdry",

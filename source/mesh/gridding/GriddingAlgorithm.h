@@ -39,6 +39,8 @@
 #include "RefineAlgorithm.h"
 #include "RefineSchedule.h"
 
+#include <vector>
+
 
 
 namespace SAMRAI {
@@ -269,6 +271,19 @@ namespace SAMRAI {
  *       to scale, this is probably the first option you should consider
  *       disabling.
  *
+ *    - \b    tile_size
+ *       Size of the tiles, in cells of each level, used to build levels from
+ *       tags.  If positive, the boxes of each new level are unions of tiles
+ *       that lie in the proper nesting boxes, in place of the boxes of the box
+ *       generator; tags in other tiles are ignored.  Such levels have no
+ *       overlapping boxes and nest properly, also across periodic
+ *       boundaries.  The tile size must be a multiple of each refinement
+ *       ratio, at least the smallest patch size, and at most the largest
+ *       patch size, and the physical domain must be a union of tiles.
+ *       combine_efficiency and sort_boxes_after_clustering have no effect.
+ *       Level 0 and levels given by refine boxes are not tiled.  The default
+ *       is zero, which uses the box generator.
+ *
  *
  * Note that when continuing from restart, the input values in the
  * input file override all values read in from the restart database.
@@ -314,6 +329,9 @@ namespace SAMRAI {
  *    regrid_boxes_filename = "regrid_boxes_32proc"
  *
  *    coalesce_boxes = TRUE
+ *
+ *    // Optional input: tile size; zero uses the box generator
+ *    tile_size = 0, 0, 0
  *
  * \endverbatim
  *
@@ -621,12 +639,59 @@ private:
     * Compute the proper nesting domain data for gridding
     * based at level base_ln in the given hierarchy.
     *
-    * Sets d_domain_complement, d_proper_nesting_complement
-    * and d_proper_nesting_boxes.
+    * Sets d_domain_complement, d_proper_nesting_complement,
+    * d_proper_nesting_boxes, and, if tile_size is set,
+    * d_tile_nesting_complement.
     */
    void findProperNestingData(
         const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
         const int base_ln);
+
+   /*
+    * Stop with an error if the tile size does not suit the level to be
+    * built on the given coarse level.
+    */
+   void checkTileSize(
+      const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
+      const int coarse_level_number) const;
+
+   /*
+    * Find boxes that cover the tagged tiles of the given level, in the index
+    * space of the level coarsened by tile_size.  If grow_tags is true, the
+    * tagged tiles are grown so that the finer levels can nest in the new
+    * level.
+    */
+   void findTileAlignedBoxes(
+      hier::BoxList<DIM>& tile_boxes,
+      const tbox::Pointer< hier::PatchLevel<DIM> > level,
+      const hier::Box<DIM>& bounding_box,
+      const int coarse_level_number,
+      const hier::IntVector<DIM>& tile_size,
+      const bool grow_tags) const;
+
+   /*
+    * Cluster the tagged tiles in box with the Berger-Rigoutsos algorithm
+    * and append the boxes to tile_boxes.  The arrays flag each tile of
+    * tile_box in the order of Box::offset().  No box contains an excluded
+    * tile.
+    */
+   static void clusterTaggedTiles(
+      hier::BoxList<DIM>& tile_boxes,
+      const hier::Box<DIM>& box,
+      const hier::Box<DIM>& tile_box,
+      const std::vector<char>& tagged_tiles,
+      const std::vector<char>& excluded_tiles,
+      const double efficiency_tol);
+
+   /*
+    * Append to images the periodic images of boxes, intersected with
+    * domain.  A zero entry of period means that direction is not periodic.
+    */
+   static void appendPeriodicImages(
+      hier::BoxList<DIM>& images,
+      const hier::BoxList<DIM>& boxes,
+      const hier::IntVector<DIM>& period,
+      const hier::BoxArray<DIM>& domain);
 
    /*
     * Set integer tags to specified value on intersection between patch
@@ -688,13 +753,27 @@ private:
     * mapping indicates the assignments of the new patches to processors
     * when the new fine patch level is constructed.  The processor mapping
     * and final box array are set by the LoadBalanceStrategy<DIM> data
-    * member.
+    * member.  If tile_size is set, grow_tags is passed to
+    * findTileAlignedBoxes().
     */
    void findRefinementBoxes(
       hier::BoxArray<DIM>& fine_boxes,
       hier::ProcessorMapping& mapping,
       const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
-      const int coarse_level_number ) const;
+      const int coarse_level_number,
+      const bool grow_tags = false ) const;
+
+   /*
+    * Refine box_list from the given coarse level to the next finer level
+    * and load balance it, cutting boxes at multiples of cut_factor.
+    */
+   void balanceRefinementBoxes(
+      hier::BoxArray<DIM>& fine_boxes,
+      hier::ProcessorMapping& mapping,
+      hier::BoxList<DIM>& box_list,
+      const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
+      const int coarse_level_number,
+      const hier::IntVector<DIM>& cut_factor) const;
 
    /*
     * Return true if a regrid may keep old_level: it exists, and new_boxes,
@@ -823,6 +902,14 @@ private:
       d_proper_nesting_complement;
 
    /*
+    * If tile_size is set: for each level on which cells are tagged, the
+    * region in which the next finer level may not lie.  It is the proper
+    * nesting complement, also across periodic boundaries, and the domain
+    * outside the level, rounded out to tiles of the next finer level.
+    */
+   tbox::Array< hier::BoxList<DIM> > d_tile_nesting_complement;
+
+   /*
     * The remaining data members are parameters that govern the
     * construction and reconfiguration of the patch hierarchy:
     *
@@ -942,6 +1029,11 @@ private:
    bool d_barrier_before_clustering;
    bool d_sort_boxes_after_clustering;
    bool d_coalesce_boxes;
+
+   /*
+    * Tile size in cells of each level; zero uses the box generator.
+    */
+   hier::IntVector<DIM> d_tile_size;
 
    /*
     * The following data members are used for writing and reading refinement
