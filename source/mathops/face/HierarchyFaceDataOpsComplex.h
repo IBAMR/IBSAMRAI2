@@ -346,10 +346,17 @@ private:
    tbox::Pointer< hier::PatchHierarchy<DIM> > d_hierarchy;
    int  d_coarsest_level;
    int  d_finest_level; 
-   tbox::Array< tbox::Array< hier::BoxList<DIM> > > d_nonoverlapping_face_boxes[DIM];
+   mutable tbox::Array< tbox::Array< hier::BoxList<DIM> > > d_nonoverlapping_face_boxes[DIM];
 
    PatchFaceDataOpsComplex<DIM> d_patch_ops;
 
+   /*!
+    * Build d_nonoverlapping_face_boxes if resetLevels() cleared it.
+    *
+    * Only numberOfEntries() reads the lists, so resetLevels() only clears
+    * them.
+    */
+   void maybeResetOverlappingBoxLists() const;
 };
 
 }

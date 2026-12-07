@@ -138,11 +138,12 @@ template<int DIM> int HierarchySideDataOpsInteger<DIM>::numberOfEntries(
           && (d_finest_level >= d_coarsest_level)
           && (d_finest_level <= d_hierarchy->getFinestLevelNumber()) );
 #endif
-   maybeResetOverlappingBoxLists();
-
    int entries = 0;
 
    if (interior_only) {
+
+      // Only the interior count reads the lists.
+      maybeResetOverlappingBoxLists();
 
       tbox::Pointer< pdat::SideDataFactory<DIM,int> >
       dfact = d_hierarchy->getPatchDescriptor()->getPatchDataFactory(data_id);
