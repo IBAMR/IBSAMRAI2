@@ -1697,7 +1697,9 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxGrap
 
    tbox::Pointer< hier::BoxGraph<DIM> > box_graph;
 
-   if (dst_level == src_level) {
+   const bool take_from_owners = takesBorderDataFromOwners();
+   const int extra_width = take_from_owners ? 1 : 0;
+   if (dst_level == src_level && extra_width == 0) {
 
       box_graph = dst_level->getBoxGraph();
 
@@ -1706,7 +1708,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxGrap
       hier::IntVector<DIM> growth =
 	 hier::IntVector<DIM>::max(d_max_scratch_gcw, getMaxDestinationGhosts());
       int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
-      hier::IntVector<DIM> dst_growth(max_gcw);
+      hier::IntVector<DIM> dst_growth(max_gcw + extra_width);
 
       box_graph = new hier::BoxGraph<DIM>(src_boxes,
 				     src_level->getShiftsForLevel(),
@@ -1788,7 +1790,9 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    hier::IntVector<DIM> growth =
       hier::IntVector<DIM>::max(d_max_scratch_gcw, getMaxDestinationGhosts());
    int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
-   hier::IntVector<DIM> dst_growth(max_gcw);
+   const bool take_from_owners = takesBorderDataFromOwners();
+   const int extra_width = take_from_owners ? 1 : 0;
+   hier::IntVector<DIM> dst_growth(max_gcw + extra_width);
 
    for (int dp = 0; dp < dst_npatches; dp++) {
 
@@ -2329,6 +2333,14 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                                                           s_constant_one_intvector));
                test_mask = tmp_dst_fill_box * shifted;
             }
+            /*
+             * A source box next to the fill box can still own data on its
+             * boundary.
+             */
+            if (test_mask.empty() && take_from_owners) {
+               test_mask = getOwnerRegion(dst_fill_box, dst_box, dst_gcw) *
+                  shifted;
+            }
             hier::Box<DIM> src_mask( hier::Box<DIM>::shift( test_mask,-shift) );
 
             tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
@@ -2343,7 +2355,8 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
             if (take_from_owners && !overlap.isNull() &&
                 !overlap->isOverlapEmpty()) {
                overlap = dst_geometry->restrictOverlapToOwnedData(
-                  overlap, getOwnerRegion(dst_fill_box, dst_gcw) * shifted,
+                  overlap,
+                  getOwnerRegion(dst_fill_box, dst_box, dst_gcw) * shifted,
                   d_owned_border_data[nc]);
             }
 /*	    tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
@@ -2474,7 +2487,8 @@ template<int DIM> void RefineSchedule<DIM>::findOwnedBorderData(
 
    hier::BoxList<DIM> src_cells;
    for (typename hier::BoxList<DIM>::Iterator b(fill_boxes); b; b++) {
-      const hier::Box<DIM> region(getOwnerRegion(ghost_box * b(), dst_gcw));
+      const hier::Box<DIM> region(
+         getOwnerRegion(ghost_box * b(), dst_box, dst_gcw));
       if (!region.empty()) {
          src_cells.appendItem(region);
       }
@@ -2500,17 +2514,51 @@ template<int DIM> void RefineSchedule<DIM>::findOwnedBorderData(
 
 template<int DIM> hier::Box<DIM> RefineSchedule<DIM>::getOwnerRegion(
    const hier::Box<DIM>& dst_fill_box,
+   const hier::Box<DIM>& dst_box,
    const hier::IntVector<DIM>& dst_gcw)
 {
    /*
-    * Data without ghost cells on the boundary of the fill box are touched
-    * by the cells next to it, which also supply them (see the source mask
-    * in constructScheduleTransactions()).
+    * Data on the boundary of a fill box are touched by the cells next to
+    * it.  Those cells can own them when the fill box is the whole ghost
+    * box, or when the data have no ghost cells.  When the fill box is only
+    * part of the ghost box, owners are chosen among the cells inside it, so
+    * a datum on its boundary can come from different patches for different
+    * destination patches.
     */
-   if (dst_fill_box.empty() || dst_gcw != s_constant_zero_intvector) {
+   if (dst_fill_box.empty()) {
       return(dst_fill_box);
    }
-   return(hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+   if (dst_gcw == s_constant_zero_intvector ||
+       dst_fill_box == hier::Box<DIM>::grow(dst_box, dst_gcw)) {
+      return(hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+   }
+   return(dst_fill_box);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Check the items for data taken from owners.                           *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool
+RefineSchedule<DIM>::takesBorderDataFromOwners() const
+{
+   tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+      d_dst_level->getPatchDescriptor();
+   const int num_classes = d_refine_classes->getNumberOfEquivalenceClasses();
+   for (int nc = 0; nc < num_classes; nc++) {
+      const typename xfer::RefineClasses<DIM>::Data& rep_item =
+         d_refine_classes->getClassRepresentative(nc);
+      if (rep_item.d_var_fill_pattern->restrictOverlapsToOwnedData() &&
+          descriptor->getPatchDataFactory(rep_item.d_scratch)->
+             dataLivesOnPatchBorder()) {
+         return(true);
+      }
+   }
+   return(false);
 }
 
 /*

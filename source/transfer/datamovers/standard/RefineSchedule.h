@@ -535,7 +535,15 @@ private:
     * can own data that the given part of a fill box receives.
     */
    static hier::Box<DIM> getOwnerRegion(const hier::Box<DIM>& dst_fill_box,
+                                        const hier::Box<DIM>& dst_box,
                                         const hier::IntVector<DIM>& dst_gcw);
+
+   /*!
+    * @brief Return true if some refine item copies data on patch borders
+    * from their owners, which can lie one cell beyond the fill boxes;
+    * otherwise, return false.
+    */
+   bool takesBorderDataFromOwners() const;
 
    /*!
     * @brief This function is called from each constructor to cache local copies
