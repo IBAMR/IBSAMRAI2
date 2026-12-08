@@ -170,7 +170,7 @@ int Box<DIM>::size() const
 {
    const std::int64_t mysize = size64();
    if (mysize > tbox::MathUtilities<int>::getMax()) {
-      TBOX_ERROR("Box<DIM>::size(): the box " << *this
+      TBOX_ERROR("Box<DIM>::size():  the box " << *this
 		 << " has more cells than an int holds; use size64()."
 		 << std::endl);
    }
