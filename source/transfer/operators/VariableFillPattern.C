@@ -81,6 +81,20 @@ bool VariableFillPattern<DIM>::isSamePatternAs(
    return(false);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Default for patterns with their own overlaps.                         *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool VariableFillPattern<DIM>::restrictOverlapsToOwnedData() const
+{
+   return false;
+}
+
 template<int DIM>
 void VariableFillPattern<DIM>::setTargetPatchLevelNumber(const int level_num)
 {
