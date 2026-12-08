@@ -78,6 +78,11 @@ public:
     */
    const std::string& getPatternName() const;
 
+   /*!
+    * Return true, so that data on patch borders come from their owners.
+    */
+   bool restrictOverlapsToOwnedData() const;
+
 private:
    BoxGeometryFillPattern(
       const BoxGeometryFillPattern<DIM>&);    // not implemented
