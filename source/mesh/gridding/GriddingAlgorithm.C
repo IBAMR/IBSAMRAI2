@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 #include "Box.h"
 #include "BoxArray.h"
 #include "BoxList.h"
@@ -1982,6 +1983,50 @@ template<int DIM> void GriddingAlgorithm<DIM>::resetTagBufferingData(
 /*
 *************************************************************************
 *                                                                       *
+* Spread the values of data to nearby cells, one direction at a time.   *
+* Cells that are o apart in a direction are o*stride apart in memory,   *
+* so the loops for each offset o run over contiguous memory.            *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+template<class NeighborValue>
+void GriddingAlgorithm<DIM>::takeMaxOverNeighbors(
+   pdat::ArrayData<DIM,int>& data,
+   const int max_offset,
+   const NeighborValue& neighbor_value)
+{
+   const hier::Box<DIM>& box = data.getBox();
+   const int n_cells = box.size();
+   pdat::ArrayData<DIM,int> old_data(box, 1);
+   int* const value = data.getPointer();
+   int* const old_value = old_data.getPointer();
+   int stride = 1;
+   for (int d = 0; d < DIM; d++) {
+      const int n = box.numberCells(d);
+      const int block = stride * n;
+      std::copy(value, value + n_cells, old_value);
+      for (int o = 1; (o <= max_offset) && (o < n); o++) {
+         const int shift = o * stride;
+         for (int b = 0; b < n_cells; b += block) {
+            for (int i = b; i < b + block - shift; i++) {
+               value[i + shift] = std::max(value[i + shift],
+                                           neighbor_value(old_value[i], o));
+            }
+            for (int i = b; i < b + block - shift; i++) {
+               value[i] = std::max(value[i],
+                                   neighbor_value(old_value[i + shift], o));
+            }
+         }
+      }
+      stride = block;
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * Buffer each integer tag with given value on the patch level by the    *
 * specified buffer size.  Note that the patch data indexed by           *
 * d_buf_tag_indx is used temporarily to buffer the tag data.  Its ghost *
@@ -2022,19 +2067,26 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
 
       buf_tag_data->fillAll(not_tag);
 
-      hier::Box<DIM> interior = patch->getBox();
+      /*
+       * Give each cell within buffer_size cells of a tag, in the max norm,
+       * the value buffer_size+1 minus that distance.  Work in tag_data,
+       * which has no ghost cells and is set again after the ghost fill.
+       */
+      pdat::ArrayData<DIM,int>& tag_array = tag_data->getArrayData();
+      int* const tag = tag_array.getPointer();
+      int* const tag_end = tag + tag_array.getBox().size();
 
-      for (int bc = buffer_size; bc >= 0; bc--) {
-
-         int fill_val = buffer_size - bc + 1;
-
-         for (pdat::CellIterator<DIM> ic(interior); ic; ic++) {
-            if ( (*tag_data)(ic()) == tag_value ) {
-               hier::Box<DIM> buf_box(ic()-bc, ic()+bc);
-               buf_tag_data->fill(fill_val, buf_box * interior);
-            }
+      if (std::find(tag, tag_end, tag_value) != tag_end) {
+         const int max_value = buffer_size + 1;
+         for (int* p = tag; p != tag_end; p++) {
+            *p = ( (*p == tag_value) ? max_value : 0 );
          }
-
+         takeMaxOverNeighbors(tag_array, buffer_size,
+                              [max_value](const int value, const int offset) {
+                                 return std::min(value, max_value - offset);
+                              });
+         std::replace(tag, tag_end, 0, not_tag);
+         buf_tag_data->getArrayData().copy(tag_array, tag_array.getBox());
       }
 
    }
@@ -2060,25 +2112,35 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
       tbox::Pointer< pdat::CellData<DIM,int> > tag_data =
                                  patch->getPatchData(d_tag_indx);
 
-      hier::Box<DIM> buf_tag_box = buf_tag_data->getGhostBox();
-      hier::Box<DIM> tag_box = tag_data->getBox();
-
       /*
-       * Set all interior tags to tag value where buffer tags non-zero.
+       * A cell with value v > 0 marks the cells within v-1 cells of it, in
+       * the max norm.  Give each cell the largest value that marks it.
        */
-      for (pdat::CellIterator<DIM> ic(tag_box); ic; ic++) {
-         (*tag_data)(ic()) = ( (*buf_tag_data)(ic()) ? tag_value : not_tag );
+      pdat::ArrayData<DIM,int>& buf_array = buf_tag_data->getArrayData();
+      const int* const buf = buf_array.getPointer();
+      const int max_value =
+         *std::max_element(buf, buf + buf_array.getBox().size());
+      if (max_value > 1) {
+         takeMaxOverNeighbors(buf_array, max_value - 1,
+                              [](const int value, const int offset) {
+                                 return( (value > offset) ? value : 0 );
+                              });
       }
 
       /*
-       * Set all interior tags in buffers around tags in ghosts.
+       * Set all interior tags to tag value where buffer tags non-zero.
+       * Each line of tag_box in the first direction is contiguous in both
+       * arrays.
        */
-      for (pdat::CellIterator<DIM> ic2(buf_tag_box); ic2; ic2++) {
-         int tval = (*buf_tag_data)(ic2());
-         if ( tval > 1 ) {
-            int buf_size = tval - 1;
-            hier::Box<DIM> buf_box(ic2()-buf_size, ic2()+buf_size);
-            tag_data->fill(tag_value, buf_box);
+      const hier::Box<DIM> tag_box = tag_data->getBox();
+      hier::Box<DIM> line_starts(tag_box);
+      line_starts.upper(0) = line_starts.lower(0);
+      const int line_length = tag_box.numberCells(0);
+      for (pdat::CellIterator<DIM> ic(line_starts); ic; ic++) {
+         const int* const buf_line = &((*buf_tag_data)(ic()));
+         int* const tag_line = &((*tag_data)(ic()));
+         for (int i = 0; i < line_length; i++) {
+            tag_line[i] = ( buf_line[i] ? tag_value : not_tag );
          }
       }
    }
