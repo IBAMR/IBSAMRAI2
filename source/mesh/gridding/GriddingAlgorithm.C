@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <fstream>
+#include <algorithm>
 #include "Box.h"
 #include "BoxArray.h"
 #include "BoxList.h"
@@ -1767,19 +1768,36 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
 
       buf_tag_data->fillAll(not_tag);
 
-      hier::Box<DIM> interior = patch->getBox();
+      /*
+       * Each interior cell within buffer_size cells of a tag, in the max
+       * norm, gets buffer_size+1 minus that distance.
+       */
+      const hier::Box<DIM> interior = patch->getBox();
+      pdat::ArrayData<DIM,int> distance_data(interior, 1);
+      distance_data.copy(tag_data->getArrayData(), interior);
+      int* const distance = distance_data.getPointer();
+      const int n_cells = interior.size();
 
-      for (int bc = buffer_size; bc >= 0; bc--) {
+      /*
+       * has_tag uses |= rather than || so that the loop has no branch and
+       * vectorizes.
+       */
+      bool has_tag = false;
+      for (int i = 0; i < n_cells; i++) {
+         const bool is_tag = ( distance[i] == tag_value );
+         has_tag |= is_tag;
+         distance[i] = ( is_tag ? buffer_size : -1 );
+      }
 
-         int fill_val = buffer_size - bc + 1;
-
-         for (pdat::CellIterator<DIM> ic(interior); ic; ic++) {
-            if ( (*tag_data)(ic()) == tag_value ) {
-               hier::Box<DIM> buf_box(ic()-bc, ic()+bc);
-               buf_tag_data->fill(fill_val, buf_box * interior);
-            }
+      if (has_tag) {
+         pdat::ArrayData<DIM,int> scratch(interior, 1);
+         for (int d = 0; d < DIM; d++) {
+            growBufferDistance(distance_data, scratch, d, buffer_size);
          }
-
+         for (int i = 0; i < n_cells; i++) {
+            distance[i] = ( (distance[i] >= 0) ? distance[i] + 1 : not_tag );
+         }
+         buf_tag_data->getArrayData().copy(distance_data, interior);
       }
 
    }
@@ -1807,28 +1825,171 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
 
       hier::Box<DIM> buf_tag_box = buf_tag_data->getGhostBox();
       hier::Box<DIM> tag_box = tag_data->getBox();
+      hier::Box<DIM> tag_ghost_box = tag_data->getGhostBox();
 
       /*
        * Set all interior tags to tag value where buffer tags non-zero.
        */
-      for (pdat::CellIterator<DIM> ic(tag_box); ic; ic++) {
-         (*tag_data)(ic()) = ( (*buf_tag_data)(ic()) ? tag_value : not_tag );
+      pdat::ArrayData<DIM,int> interior_tag_data(tag_box, 1);
+      interior_tag_data.copy(buf_tag_data->getArrayData(), tag_box);
+      int* const interior_tags = interior_tag_data.getPointer();
+      const int n_cells = tag_box.size();
+      for (int i = 0; i < n_cells; i++) {
+         interior_tags[i] = ( interior_tags[i] ? tag_value : not_tag );
       }
+      tag_data->getArrayData().copy(interior_tag_data, tag_box);
 
       /*
-       * Set all interior tags in buffers around tags in ghosts.
+       * Set all tags, interior and ghost, that lie within v-1 cells of a
+       * buffered tag with value v > 1.
        */
-      for (pdat::CellIterator<DIM> ic2(buf_tag_box); ic2; ic2++) {
-         int tval = (*buf_tag_data)(ic2());
-         if ( tval > 1 ) {
-            int buf_size = tval - 1;
-            hier::Box<DIM> buf_box(ic2()-buf_size, ic2()+buf_size);
-            tag_data->fill(tag_value, buf_box);
+#ifdef DEBUG_CHECK_ASSERTIONS
+      TBOX_ASSERT(!buf_tag_box.empty());
+#endif
+      const pdat::ArrayData<DIM,int>& buf_array = buf_tag_data->getArrayData();
+      const int* const buf = buf_array.getPointer();
+      const int max_buf = *std::max_element(buf, buf + buf_tag_box.size());
+
+      if (max_buf > 1) {
+         const hier::Box<DIM> width_box = buf_tag_box + tag_ghost_box;
+         pdat::ArrayData<DIM,int> width_data(width_box, 1);
+         width_data.fillAll(-1);
+         width_data.copy(buf_array, buf_tag_box);
+         int* const width = width_data.getPointer();
+         const int n_width_cells = width_box.size();
+         for (int i = 0; i < n_width_cells; i++) {
+            width[i] = ( (width[i] > 1) ? width[i] - 1 : -1 );
+         }
+
+         pdat::ArrayData<DIM,int> scratch(width_box, 1);
+         for (int d = 0; d < DIM; d++) {
+            growBufferBoxes(width_data, scratch, d, max_buf - 1);
+         }
+
+         pdat::ArrayData<DIM,int> covered_data(tag_ghost_box, 1);
+         covered_data.copy(width_data, tag_ghost_box);
+         const int* const covered = covered_data.getPointer();
+         int* const tags = tag_data->getPointer();
+         const int n_tag_cells = tag_ghost_box.size();
+         for (int i = 0; i < n_tag_cells; i++) {
+            if (covered[i] >= 0) {
+               tags[i] = tag_value;
+            }
          }
       }
    }
 
    t_buffer_tags->stop();
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Buffer distances in one direction.                                    *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::growBufferDistance(
+   pdat::ArrayData<DIM,int>& work_data,
+   pdat::ArrayData<DIM,int>& scratch_data,
+   const int direction,
+   const int buffer_size)
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(work_data.getBox() == scratch_data.getBox());
+#endif
+   const hier::Box<DIM>& box = work_data.getBox();
+   int* const work = work_data.getPointer();
+   int* const scratch = scratch_data.getPointer();
+   int stride = 1;
+   for (int d = 0; d < direction; d++) {
+      stride *= box.numberCells(d);
+   }
+   const int n = box.numberCells(direction);
+   const int block = stride * n;
+   const int n_cells = box.size();
+   std::copy(work, work + n_cells, scratch);
+
+   /*
+    * On entry, the value of each cell is buffer_size minus the distance
+    * to the nearest tag over the directions already done, or -1 if that
+    * distance exceeds buffer_size.  The value of each cell i then becomes
+    * the largest min(work(j), buffer_size-|i-j|) over the cells j that
+    * differ from i only in the given direction.  Cells that are o apart
+    * in the given direction are o*stride apart in memory, so the loops
+    * for each offset o run over contiguous memory.
+    */
+   for (int o = 1; (o <= buffer_size) && (o < n); o++) {
+      const int max_value = buffer_size - o;
+      const int shift = o * stride;
+      for (int b = 0; b < n_cells; b += block) {
+         for (int i = b; i < b + block - shift; i++) {
+            const int capped = std::min(scratch[i], max_value);
+            work[i + shift] = std::max(work[i + shift], capped);
+         }
+         for (int i = b; i < b + block - shift; i++) {
+            const int capped = std::min(scratch[i + shift], max_value);
+            work[i] = std::max(work[i], capped);
+         }
+      }
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Growth of the boxes around buffered tags in one direction.            *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::growBufferBoxes(
+   pdat::ArrayData<DIM,int>& work_data,
+   pdat::ArrayData<DIM,int>& scratch_data,
+   const int direction,
+   const int max_width)
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(work_data.getBox() == scratch_data.getBox());
+#endif
+   const hier::Box<DIM>& box = work_data.getBox();
+   int* const work = work_data.getPointer();
+   int* const scratch = scratch_data.getPointer();
+   int stride = 1;
+   for (int d = 0; d < direction; d++) {
+      stride *= box.numberCells(d);
+   }
+   const int n = box.numberCells(direction);
+   const int block = stride * n;
+   const int n_cells = box.size();
+   std::copy(work, work + n_cells, scratch);
+
+   /*
+    * On entry, the value of each cell is the largest width r of the
+    * boxes found so far that contain it in the directions already done,
+    * or -1.  The value of each cell i then becomes the largest r of the
+    * cells j that differ from i only in the given direction and have
+    * |i-j| <= r.  After all directions, a cell is nonnegative exactly
+    * when it lies in one of the boxes of width r centered on the cells
+    * whose value was r >= 0 at the start.  The loops are arranged as in
+    * growBufferDistance().
+    */
+   for (int o = 1; (o <= max_width) && (o < n); o++) {
+      const int shift = o * stride;
+      for (int b = 0; b < n_cells; b += block) {
+         for (int i = b; i < b + block - shift; i++) {
+            const int width = scratch[i];
+            const int reach = ( (width >= o) ? width : -1 );
+            work[i + shift] = std::max(work[i + shift], reach);
+         }
+         for (int i = b; i < b + block - shift; i++) {
+            const int width = scratch[i + shift];
+            const int reach = ( (width >= o) ? width : -1 );
+            work[i] = std::max(work[i], reach);
+         }
+      }
+   }
 }
 
 /*

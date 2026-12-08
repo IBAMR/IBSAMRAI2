@@ -26,6 +26,7 @@
 #include "ProcessorMapping.h"
 #include "BoxGeneratorStrategy.h"
 #include "LoadBalanceStrategy.h"
+#include "ArrayData.h"
 #include "CellVariable.h"
 #include "tbox/Array.h"
 #include "tbox/Database.h"
@@ -650,6 +651,29 @@ private:
       const int tag_value,
       const tbox::Pointer< hier::PatchLevel<DIM> > level,
       const int buffer_size) const;
+
+   /*
+    * Apply one direction of the computation of the buffered tags in
+    * bufferTagsOnLevel().  work_data and scratch_data must have the
+    * same box.
+    */
+   static void growBufferDistance(
+      pdat::ArrayData<DIM,int>& work_data,
+      pdat::ArrayData<DIM,int>& scratch_data,
+      const int direction,
+      const int buffer_size);
+
+   /*
+    * Apply one direction of the box growth that bufferTagsOnLevel() uses
+    * to set the tags around buffered tags.  work_data and scratch_data
+    * must have the same box, and no value of work_data may exceed
+    * max_width.
+    */
+   static void growBufferBoxes(
+      pdat::ArrayData<DIM,int>& work_data,
+      pdat::ArrayData<DIM,int>& scratch_data,
+      const int direction,
+      const int max_width);
 
    /*
     * Extend tags that are within the ghost cell width to the physical
