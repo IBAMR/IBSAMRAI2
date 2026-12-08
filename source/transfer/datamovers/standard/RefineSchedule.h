@@ -17,13 +17,17 @@
 #include <iostream>
 #endif
 
+#include <vector>
+
 #include "tbox/Array.h"
 #include "BoxList.h"
+#include "BoxOverlap.h"
 #include "ComponentSelector.h"
 #include "IntVector.h"
 #include "PatchHierarchy.h"
 #include "PatchLevel.h"
 #include "tbox/DescribedClass.h"
+#include "tbox/MessageStream.h"
 #include "tbox/Pointer.h"
 #include "tbox/Schedule.h"
 #include "tbox/Timer.h"
@@ -367,6 +371,16 @@ private:
     * @brief Refine scratch data between coarse and fine patch levels.
     */
    void refineScratchData() const;
+
+   /*
+    * Set d_fine_border_data for the current refine items.
+    */
+   void findFineBorderData();
+
+   /*
+    * Return the patch data of entry i of d_fine_border_data.
+    */
+   hier::PatchData<DIM>* getFineBorderPatchData(size_t i) const;
 
    /*!
     * @brief Main schedule generation routine which passes control
@@ -740,6 +754,37 @@ private:
     * This array has one entry for each local patch on the coarse patch level.
     */
    tbox::Array< xfer::FillBoxSet<DIM> > d_fine_fill_boxes;
+
+   /*!
+    * Overlap of one refine item on one destination patch.
+    */
+   struct FineBorderData {
+      int d_dst_patch;
+      int d_refine_item;
+      tbox::Pointer< hier::BoxOverlap<DIM> > d_overlap;
+   };
+
+   /*!
+    * Overlaps that refineScratchData() saves and restores; empty unless the
+    * source level is the destination level.
+    */
+   std::vector<FineBorderData> d_fine_border_data;
+
+   /*!
+    * For each refine item, whether d_fine_border_data has its overlaps.
+    */
+   std::vector<bool> d_restores_fine_border;
+
+   /*!
+    * True if the source level is the destination level.
+    */
+   bool d_src_level_is_dst_level;
+
+   /*!
+    * Buffer for the data of d_fine_border_data, and its size in bytes.
+    */
+   mutable tbox::MessageStream d_fine_border_stream;
+   mutable int d_fine_border_stream_bytes;
 
    /*!
     * Arrays for overlaps and source mask boxes used in

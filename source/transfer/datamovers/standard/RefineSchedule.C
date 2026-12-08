@@ -20,6 +20,7 @@
 #include "ComponentSelector.h"
 #include "Patch.h"
 #include "PatchData.h"
+#include "PatchDataFactory.h"
 #include "PatchGeometry.h"
 #include "tbox/ArenaManager.h"
 #include "tbox/InputManager.h"
@@ -154,6 +155,8 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
 
    d_coarse_schedule.setNull();
    d_coarse_level.setNull();
+   d_src_level_is_dst_level = (src_level == dst_level);
+   d_fine_border_stream_bytes = 0;
 
    d_max_fill_boxes = 0;
 
@@ -287,6 +290,8 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
 
    d_coarse_schedule.setNull();
    d_coarse_level.setNull();
+   d_src_level_is_dst_level = false;
+   d_fine_border_stream_bytes = 0;
 
    d_max_fill_boxes = 0;
 
@@ -403,6 +408,8 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
 
    d_coarse_schedule.setNull();
    d_coarse_level.setNull();
+   d_src_level_is_dst_level = false;
+   d_fine_border_stream_bytes = 0;
 
    d_max_fill_boxes = 0;
 
@@ -493,6 +500,7 @@ template<int DIM> void RefineSchedule<DIM>::reset(
    TBOX_ASSERT(d_refine_classes->checkConsistency(refine_classes));
 #endif
    setRefineItems(refine_classes);
+   findFineBorderData();
    if (!d_coarse_schedule.isNull()) {
       d_coarse_schedule->reset(refine_classes);
    }
@@ -561,6 +569,8 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 
    const int dst_npatches = d_dst_level->getNumberOfPatches();
    tbox::Array< xfer::FillBoxSet<DIM> > unfilled_boxes(dst_npatches);
+
+   d_src_level_is_dst_level = (src_level == d_dst_level);
 
    if ( !src_level.isNull() && !skip_generate_schedule ) {
 
@@ -825,6 +835,8 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 
 	 coarse_fill_boxes[cp].resetFillBoxes(coarse_to_fill);
       }
+
+      findFineBorderData();
 
       /*
        * Recursively fill the coarse schedule using the private
@@ -1300,6 +1312,98 @@ template<int DIM> void RefineSchedule<DIM>::copyScratchToDestination(
 /*
 **************************************************************************
 *                                                                        *
+* Find the fine border values that refineScratchData() must restore.     *
+*                                                                        *
+**************************************************************************
+*/
+
+template<int DIM> void RefineSchedule<DIM>::findFineBorderData()
+{
+   if (!d_src_level_is_dst_level || d_coarse_level.isNull()) {
+      return;
+   }
+
+   /*
+    * Find the items whose fine border values must be restored.  A reset
+    * cannot change the data type or centering of an item, which determine
+    * its overlaps, so the overlaps are found again only when these items
+    * change.
+    */
+   tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+      d_dst_level->getPatchDescriptor();
+   std::vector<bool> restores_fine_border(d_number_refine_items, false);
+   for (int iri = 0; iri < d_number_refine_items; iri++) {
+      const typename xfer::RefineClasses<DIM>::Data& item =
+         *d_refine_items[iri];
+      restores_fine_border[iri] = item.d_fine_bdry_reps_var &&
+         !item.d_oprefine.isNull() && (item.d_src == item.d_scratch) &&
+         descriptor->getPatchDataFactory(item.d_scratch)->
+            dataLivesOnPatchBorder();
+   }
+   if (restores_fine_border == d_restores_fine_border) {
+      return;
+   }
+   d_restores_fine_border = restores_fine_border;
+
+   d_fine_border_data.clear();
+   for (int iri = 0; iri < d_number_refine_items; iri++) {
+      if (!restores_fine_border[iri]) {
+         continue;
+      }
+      const int scratch_id = d_refine_items[iri]->d_scratch;
+      tbox::Pointer< hier::PatchDataFactory<DIM> > factory =
+         descriptor->getPatchDataFactory(scratch_id)->
+            cloneFactory(s_constant_zero_intvector);
+      for (typename hier::PatchLevel<DIM>::Iterator p(d_coarse_level);
+           p; p++) {
+         const int fp = d_coarse_to_fine_mapping[p()];
+         tbox::Pointer< hier::BoxGeometry<DIM> > dst_geometry =
+            factory->getBoxGeometry(d_dst_level->getBoxes()[fp]);
+         for (typename hier::BoxList<DIM>::Iterator
+                 b(d_fine_fill_boxes[p()].getBoxList()); b; b++) {
+            FineBorderData border_data;
+            border_data.d_dst_patch = fp;
+            border_data.d_refine_item = iri;
+            border_data.d_overlap = dst_geometry->calculateOverlap(
+               *factory->getBoxGeometry(b()), b(), true,
+               s_constant_zero_intvector);
+            if (border_data.d_overlap.isNull()) {
+               TBOX_ERROR("RefineSchedule<DIM>::findFineBorderData():  "
+                          << "in-place fill is not supported for data"
+                          << " whose geometry computes no overlap with"
+                          << " itself, such as outerface and outerside"
+                          << " data: "
+                          << descriptor->mapIndexToName(scratch_id)
+                          << std::endl);
+            }
+            if (!border_data.d_overlap->isOverlapEmpty()) {
+               d_fine_border_data.push_back(border_data);
+            }
+         }
+      }
+   }
+}
+
+/*
+**************************************************************************
+*                                                                        *
+* Return the patch data of entry i of d_fine_border_data.                *
+*                                                                        *
+**************************************************************************
+*/
+
+template<int DIM> hier::PatchData<DIM>*
+RefineSchedule<DIM>::getFineBorderPatchData(size_t i) const
+{
+   const FineBorderData& border_data = d_fine_border_data[i];
+   return(d_dst_level->getPatch(border_data.d_dst_patch)->
+          getPatchData(d_refine_items[border_data.d_refine_item]->d_scratch).
+          getPointer());
+}
+
+/*
+**************************************************************************
+*                                                                        *
 * Refine data from the coarse level into the fine level on the provided  *
 * fill box regions.  All operations are performed on the scratch space.  *
 *                                                                        *
@@ -1312,6 +1416,30 @@ template<int DIM> void RefineSchedule<DIM>::refineScratchData() const
 
    const hier::IntVector<DIM> ratio =
       d_dst_level->getRatio() / d_coarse_level->getRatio();
+
+   /*
+    * The schedule does not copy data from a patch to itself, so save the
+    * data on patch borders that refinement overwrites and restore them
+    * afterward, as the fine priority copy would.
+    */
+
+   if (!d_fine_border_data.empty()) {
+      int saved_data_size = 0;
+      for (size_t i = 0; i < d_fine_border_data.size(); i++) {
+         saved_data_size += getFineBorderPatchData(i)->getDataStreamSize(
+            *d_fine_border_data[i].d_overlap);
+      }
+      if (saved_data_size > d_fine_border_stream_bytes) {
+         d_fine_border_stream = tbox::MessageStream(saved_data_size,
+                                                    tbox::MessageStream::Write);
+         d_fine_border_stream_bytes = saved_data_size;
+      }
+      d_fine_border_stream.resetIndex();
+      for (size_t i = 0; i < d_fine_border_data.size(); i++) {
+         getFineBorderPatchData(i)->packStream(d_fine_border_stream,
+                                          *d_fine_border_data[i].d_overlap);
+      }
+   }
 
    /*
     * Loop over all the coarse patches and find the corresponding destination
@@ -1361,6 +1489,14 @@ template<int DIM> void RefineSchedule<DIM>::refineScratchData() const
 							 *crse_patch,
 							 fill_boxes,
 							 ratio);
+      }
+   }
+
+   if (!d_fine_border_data.empty()) {
+      d_fine_border_stream.resetIndex();
+      for (size_t i = 0; i < d_fine_border_data.size(); i++) {
+         getFineBorderPatchData(i)->unpackStream(d_fine_border_stream,
+                                            *d_fine_border_data[i].d_overlap);
       }
    }
 
