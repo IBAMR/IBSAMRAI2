@@ -415,18 +415,6 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    initializeDomainAndGhostInformation(recursive_schedule);
 
    /*
-    * Reset the destination level number for the variable fill pattern
-    * objects.
-    */
-   const int num_equiv_classes =
-      d_refine_classes->getNumberOfEquivalenceClasses();
-   for (int nc = 0; nc < num_equiv_classes; nc++) {
-      const typename xfer::RefineClasses<DIM>::Data& rep_item =
-         d_refine_classes->getClassRepresentative(nc);
-      rep_item.d_var_fill_pattern->setTargetPatchLevelNumber(-1);
-   }
-
-   /*
     * Finish construction of the communication schedule using the remaining
     * fill boxes.
     */
@@ -880,19 +868,6 @@ template<int DIM> void RefineSchedule<DIM>::fillData(
    d_transaction_factory->setRefineItems(d_refine_items, d_number_refine_items);
 
    /*
-    * Set the destination level number for the variable fill pattern
-    * objects.
-    */
-   const int num_equiv_classes =
-      d_refine_classes->getNumberOfEquivalenceClasses();
-   for (int nc = 0; nc < num_equiv_classes; nc++) {
-      const typename xfer::RefineClasses<DIM>::Data& rep_item =
-         d_refine_classes->getClassRepresentative(nc);
-      rep_item.d_var_fill_pattern->setTargetPatchLevelNumber(
-         d_dst_level->getLevelNumber());
-   }
-
-   /*
     * Check whether scratch data needs to be allocated on the destination
     * level.  Keep track of those allocated components so that they may be
     * deallocated later.
@@ -922,16 +897,6 @@ template<int DIM> void RefineSchedule<DIM>::fillData(
     */
 
    d_dst_level->deallocatePatchData(allocate_vector);
-
-   /*
-    * Reset the destination level number for the variable fill pattern
-    * objects.
-    */
-   for (int nc = 0; nc < num_equiv_classes; nc++) {
-      const typename xfer::RefineClasses<DIM>::Data& rep_item =
-         d_refine_classes->getClassRepresentative(nc);
-      rep_item.d_var_fill_pattern->setTargetPatchLevelNumber(-1);
-   }
 
    /*
     * Unset the refine items for all transactions.  These items are
@@ -2167,8 +2132,17 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
             }
             hier::Box<DIM> src_mask( hier::Box<DIM>::shift( test_mask,-shift) );
 
-            tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
-               rep_item.d_var_fill_pattern->calculateOverlapOnLevel(
+            /*
+             * A schedule that fills a temporary coarse level gathers the
+             * data to interpolate from, so it ignores the fill patterns and
+             * uses the box geometries.
+             */
+            tbox::Pointer< hier::BoxOverlap<DIM> > overlap;
+            if (d_recursive_schedule) {
+               overlap = dst_geometry->calculateOverlap(
+                  *src_geometry, src_mask, true, shift);
+            } else {
+               overlap = rep_item.d_var_fill_pattern->calculateOverlapOnLevel(
                   *dst_geometry,
                   *src_geometry,
                   dst_box,
@@ -2176,6 +2150,7 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                   true, shift,
                   dst_level->getLevelNumber(),
                   src_level->getLevelNumber());
+            }
 /*	    tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
 	       dst_pdf->getBoxGeometry(dst_box)
 		      ->calculateOverlap(

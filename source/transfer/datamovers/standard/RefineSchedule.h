@@ -643,7 +643,7 @@ private:
 
    /*!
     * Whether this schedule fills a temporary coarse level for another
-    * schedule.
+    * schedule.  Such a schedule ignores the variable fill patterns.
     */
    bool d_recursive_schedule;
 
