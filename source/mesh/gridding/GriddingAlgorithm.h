@@ -656,9 +656,10 @@ private:
     * bufferTagsOnLevel().  work and scratch hold the cells of box, in
     * the order of array data.
     */
+   template<class TYPE>
    static void growBufferDistance(
-      int* work,
-      int* scratch,
+      TYPE* work,
+      TYPE* scratch,
       const hier::Box<DIM>& box,
       const int direction,
       const int buffer_size);
@@ -669,9 +670,10 @@ private:
     * cells of box, in the order of array data, and no value of work may
     * exceed max_width.
     */
+   template<class TYPE>
    static void growBufferBoxes(
-      int* work,
-      int* scratch,
+      TYPE* work,
+      TYPE* scratch,
       const hier::Box<DIM>& box,
       const int direction,
       const int max_width);

@@ -16,6 +16,8 @@
 #include <stdlib.h>
 #include <fstream>
 #include <algorithm>
+#include <limits>
+#include <vector>
 #include "Box.h"
 #include "BoxArray.h"
 #include "BoxList.h"
@@ -1754,6 +1756,14 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
    t_buffer_tags->start();
 
    /*
+    * The passes run on signed char copies of the work arrays when the
+    * values fit, since more of them fit in a vector register.
+    */
+   const int max_char = std::numeric_limits<signed char>::max();
+   std::vector<signed char> char_work;
+   std::vector<signed char> char_scratch;
+
+   /*
     * Set temporary buffered tags based on buffer width and
     * distance from actual tags.
     */
@@ -1785,12 +1795,23 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
             dist[i] = ( is_tag ? buffer_size : -1 );
          }
 
-         if (n_tags > 0) {
+         if ( (n_tags > 0) && (buffer_size <= max_char) ) {
+            char_work.assign(dist, dist + n_cells);
+            char_scratch.resize(n_cells);
+            for (int d = 0; d < DIM; d++) {
+               growBufferDistance(&char_work[0], &char_scratch[0], interior,
+                                  d, buffer_size);
+            }
+            std::copy(char_work.begin(), char_work.end(), dist);
+         } else if (n_tags > 0) {
             pdat::ArrayData<DIM,int> scratch(interior, 1);
             for (int d = 0; d < DIM; d++) {
                growBufferDistance(dist, scratch.getPointer(), interior, d,
                                   buffer_size);
             }
+         }
+
+         if (n_tags > 0) {
             for (int i = 0; i < n_cells; i++) {
                dist[i] = ( (dist[i] >= 0) ? dist[i] + 1 : not_tag );
             }
@@ -1861,10 +1882,20 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
                w[i] = ( (w[i] > 1) ? w[i] - 1 : -1 );
             }
 
-            pdat::ArrayData<DIM,int> scratch(width_box, 1);
-            for (int d = 0; d < DIM; d++) {
-               growBufferBoxes(w, scratch.getPointer(), width_box, d,
-                               max_buf - 1);
+            if (max_buf - 1 <= max_char) {
+               char_work.assign(w, w + n_cells);
+               char_scratch.resize(n_cells);
+               for (int d = 0; d < DIM; d++) {
+                  growBufferBoxes(&char_work[0], &char_scratch[0], width_box,
+                                  d, max_buf - 1);
+               }
+               std::copy(char_work.begin(), char_work.end(), w);
+            } else {
+               pdat::ArrayData<DIM,int> scratch(width_box, 1);
+               for (int d = 0; d < DIM; d++) {
+                  growBufferBoxes(w, scratch.getPointer(), width_box, d,
+                                  max_buf - 1);
+               }
             }
 
             pdat::ArrayData<DIM,int> covered(tag_ghost_box, 1);
@@ -1891,9 +1922,10 @@ template<int DIM> void GriddingAlgorithm<DIM>::bufferTagsOnLevel(
 *************************************************************************
 */
 
-template<int DIM> void GriddingAlgorithm<DIM>::growBufferDistance(
-   int* work,
-   int* scratch,
+template<int DIM> template<class TYPE>
+void GriddingAlgorithm<DIM>::growBufferDistance(
+   TYPE* work,
+   TYPE* scratch,
    const hier::Box<DIM>& box,
    const int direction,
    const int buffer_size)
@@ -1917,11 +1949,11 @@ template<int DIM> void GriddingAlgorithm<DIM>::growBufferDistance(
     * offset o run over contiguous memory.
     */
    for (int o = 1; (o <= buffer_size) && (o < n); o++) {
-      const int max_value = buffer_size - o;
+      const TYPE max_value = static_cast<TYPE>(buffer_size - o);
       const int shift = o * stride;
       for (int b = 0; b < n_cells; b += block) {
-         int* const w = work + b;
-         const int* const s = scratch + b;
+         TYPE* const w = work + b;
+         const TYPE* const s = scratch + b;
          for (int i = 0; i < block - shift; i++) {
             w[i + shift] = std::max(w[i + shift], std::min(s[i], max_value));
          }
@@ -1940,9 +1972,10 @@ template<int DIM> void GriddingAlgorithm<DIM>::growBufferDistance(
 *************************************************************************
 */
 
-template<int DIM> void GriddingAlgorithm<DIM>::growBufferBoxes(
-   int* work,
-   int* scratch,
+template<int DIM> template<class TYPE>
+void GriddingAlgorithm<DIM>::growBufferBoxes(
+   TYPE* work,
+   TYPE* scratch,
    const hier::Box<DIM>& box,
    const int direction,
    const int max_width)
@@ -1964,18 +1997,26 @@ template<int DIM> void GriddingAlgorithm<DIM>::growBufferBoxes(
     * directions, a cell is nonnegative exactly when it lies in one of
     * the boxes of width r centered on the cells that held r >= 0 at the
     * start.  The loops are arranged as in growBufferDistance().
+    *
+    * r >= o is computed as r-o >= 0 in TYPE, which is exact here and
+    * lets compilers compare signed char values without widening them.
     */
    for (int o = 1; (o <= max_width) && (o < n); o++) {
+      const TYPE offset = static_cast<TYPE>(o);
+      const TYPE none = static_cast<TYPE>(-1);
       const int shift = o * stride;
       for (int b = 0; b < n_cells; b += block) {
-         int* const w = work + b;
-         const int* const s = scratch + b;
+         TYPE* const w = work + b;
+         const TYPE* const s = scratch + b;
          for (int i = 0; i < block - shift; i++) {
-            const int r = ( (s[i] >= o) ? s[i] : -1 );
+            const TYPE r =
+               ( (static_cast<TYPE>(s[i] - offset) >= 0) ? s[i] : none );
             w[i + shift] = std::max(w[i + shift], r);
          }
          for (int i = 0; i < block - shift; i++) {
-            const int r = ( (s[i + shift] >= o) ? s[i + shift] : -1 );
+            const TYPE s_o = s[i + shift];
+            const TYPE r =
+               ( (static_cast<TYPE>(s_o - offset) >= 0) ? s_o : none );
             w[i] = std::max(w[i], r);
          }
       }
