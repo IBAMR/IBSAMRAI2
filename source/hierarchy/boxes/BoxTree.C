@@ -495,6 +495,8 @@ template<int DIM> std::vector<int> BoxTree<DIM>::findIndices(
    const Box<DIM>& box) const
 {
    std::vector<int> indices;
+   // Most queries find fewer boxes than this.
+   indices.reserve(16);
    if (d_nodes.empty() || box.empty()) {
       return indices;
    }
