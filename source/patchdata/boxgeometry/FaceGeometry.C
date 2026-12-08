@@ -180,6 +180,97 @@ tbox::Pointer< hier::BoxOverlap<DIM> > FaceGeometry<DIM>::doOverlap(
    return(tbox::Pointer< hier::BoxOverlap<DIM> >(overlap));
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Border data owned by each source cell.  A face with normal direction  *
+* d is touched by the cell with the same index and by the cell below it *
+* in direction d.  Face indices are permuted so that the normal         *
+* direction comes first.                                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+FaceGeometry<DIM>::computeOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::BoxList<DIM>& src_cells) const
+{
+   hier::BoxList<DIM> boxes(src_cells);
+   boxes.coalesceBoxes();
+
+   /*
+    * The index of a face with normal direction d starts with its
+    * component in direction d, so store the boxes in that order.
+    */
+   owned_border_data.resizeArray(DIM);
+   for (int d = 0; d < DIM; d++) {
+      const std::vector< hier::IntVector<DIM> > offsets =
+         hier::BoxGeometry<DIM>::getNormalBorderOffsets(d);
+      hier::BoxGeometry<DIM>::computeOwnedBorderBoxes(
+         owned_border_data, d, boxes, offsets);
+
+      hier::BoxList<DIM> face_boxes;
+      for (typename hier::BoxList<DIM>::Iterator b(owned_border_data[d]); b;
+           b++) {
+         face_boxes.appendItem(toFaceIndexOrder(b(), d));
+      }
+      owned_border_data[d] = face_boxes;
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Restrict a face overlap to owned data.                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+FaceGeometry<DIM>::restrictOverlapToOwnedData(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::Box<DIM>& src_box,
+   const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const
+{
+   const FaceOverlap<DIM>* t_overlap =
+      dynamic_cast<const FaceOverlap<DIM>*>(overlap.getPointer());
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(t_overlap != NULL);
+   TBOX_ASSERT(owned_border_data.getSize() == DIM);
+#endif
+
+   hier::BoxList<DIM> dst_boxes[DIM];
+   const std::vector< hier::IntVector<DIM> > offsets =
+      hier::BoxGeometry<DIM>::getNormalBorderOffsets(0);
+   for (int d = 0; d < DIM; d++) {
+      hier::BoxGeometry<DIM>::intersectOverlapBoxes(
+         dst_boxes[d], t_overlap->getDestinationBoxList(d),
+         toFaceIndexOrder(src_box, d), owned_border_data, d, offsets);
+   }
+
+   return(new FaceOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Permute the coordinates of a box so that the given axis comes first.  *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> hier::Box<DIM>
+FaceGeometry<DIM>::toFaceIndexOrder(const hier::Box<DIM>& box, const int axis)
+{
+   hier::Box<DIM> face_box;
+   for (int i = 0; i < DIM; i++) {
+      face_box.lower(i) = box.lower((axis + i) % DIM);
+      face_box.upper(i) = box.upper((axis + i) % DIM);
+   }
+   return(face_box);
+}
+
 }
 }
 #endif
