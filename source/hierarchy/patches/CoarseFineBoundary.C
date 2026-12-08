@@ -12,6 +12,8 @@
 
 #include "CoarseFineBoundary.h"
 
+#include <algorithm>
+
 
 namespace SAMRAI {
     namespace hier {
@@ -22,6 +24,7 @@ template<int DIM>  CoarseFineBoundary<DIM>::CoarseFineBoundary()
    d_npatches[0] = -1;
    d_nblocks = 1;
    d_boundary_boxes.resizeArray(1);
+   d_local_patches.resizeArray(1);
    d_mblk_hierarchy.setNull();
 }
 
@@ -74,6 +77,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromHierarchy(
    TBOX_ASSERT(max_ghost_width > IntVector<DIM>(-1));
 #endif
    d_boundary_boxes.resizeArray(1);
+   d_local_patches.resizeArray(1);
 
    const hier::PatchLevel<DIM>& level =
       dynamic_cast<const hier::PatchLevel<DIM>&> (*hierarchy.getPatchLevel(ln));
@@ -93,6 +97,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromHierarchy(
    TBOX_ASSERT(max_ghost_width > IntVector<DIM>(-1));
 #endif
    d_boundary_boxes.resizeArray(d_nblocks);
+   d_local_patches.resizeArray(d_nblocks);
 
    const tbox::Pointer<hier::MultiblockPatchLevel<DIM> > level =
       hierarchy.getPatchLevel(ln);
@@ -119,6 +124,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
    clear();
 
    d_npatches[0] = level.getNumberOfPatches();
+   setLocalPatches(0, level);
 
    const hier::IntVector<DIM>& ratio = level.getRatio();
 
@@ -243,6 +249,51 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
 
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Record the local patch numbers of a level, in increasing order.       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void CoarseFineBoundary<DIM>::setLocalPatches(
+   const int block_number,
+   const PatchLevel<DIM>& level)
+{
+   // The processor mapping lists the local indices in increasing order,
+   // which isLocalPatch() relies on.
+   const ProcessorMapping& mapping = level.getProcessorMapping();
+   const int nlocal = mapping.getNumberOfLocalIndices();
+   const tbox::Array<int>& local_indices = mapping.getLocalIndices();
+   tbox::Array<int>& local = d_local_patches[block_number];
+   local.resizeArray(nlocal);
+   for (int i = 0; i < nlocal; i++) {
+      local[i] = local_indices[i];
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Return whether a patch of a block is local.                           *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool CoarseFineBoundary<DIM>::isLocalPatch(
+   const int block_number,
+   const int patch_num) const
+{
+   const tbox::Array<int>& local = d_local_patches[block_number];
+   const int nlocal = local.getSize();
+   if (nlocal == 0) {
+      return false;
+   }
+   const int* first = local.getPointer();
+   return std::binary_search(first, first + nlocal, patch_num);
+}
+
 template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
    const MultiblockPatchLevel<DIM>& level,
    const MultiblockPatchLevel<DIM>& level0,
@@ -260,6 +311,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
          d_npatches[i] = 0;
       } else {
          d_npatches[i] = block_level->getNumberOfPatches();
+         setLocalPatches(i, *block_level);
 
          const hier::IntVector<DIM>& ratio = block_level->getRatio();
 
@@ -447,6 +499,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::addPeriodicImageBoxes(
 template<int DIM> void CoarseFineBoundary<DIM>::clear(const int block_number) {
    d_npatches[block_number] = -1;
    d_boundary_boxes[block_number].setNull();
+   d_local_patches[block_number].setNull();
 }
 
 
@@ -496,14 +549,21 @@ template<int DIM> const tbox::Array< BoundaryBox<DIM> >&
    TBOX_ASSERT( patch_num >= 0 && patch_num < d_npatches[block_num] );
    TBOX_ASSERT( boundary_type >= 0 && boundary_type <= DIM );
 #endif
+   if ( !isLocalPatch(block_num, patch_num) ) {
+      TBOX_ERROR("CoarseFineBoundary::getBoundaries():  patch " << patch_num
+                 << " is not local to this processor.\n"
+                 << "Boundary boxes are computed for local patches only."
+                 << std::endl);
+   }
    return d_boundary_boxes[block_num][ patch_num*DIM + (boundary_type-1) ];
 }
 
 template<int DIM> void CoarseFineBoundary<DIM>::printClassData( std::ostream &os ) const {
    os << "\nCoarseFineBoundary<DIM>::printClassData...";
    os << "\n	number of patches: " << d_npatches[0];
-   int pn, btype;
-   for ( pn=0; pn<d_npatches[0]; ++pn ) {
+   int btype;
+   for ( int i=0; i<d_local_patches[0].getSize(); ++i ) {
+      const int pn = d_local_patches[0][i];
       os << "\n		patch " << pn << '/' << d_npatches[0];
       for ( btype=0; btype<DIM; ++btype ) {
          os << "\n			type " << btype;
