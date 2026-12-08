@@ -508,6 +508,9 @@ private:
     * @brief Function that constructs schedule transactions that 
     * move data from source patch on source level to destination patch
     * on destination level on regions defined by list of fill boxes.
+    * If shifts is not NULL, only those periodic shifts of the source patch
+    * are used, the unshifted source patch is not, and only the equivalence
+    * classes that take border data from their owners get transactions.
     */
    void constructScheduleTransactions(
       tbox::Pointer<tbox::Schedule> fine_priority_schedule,
@@ -517,6 +520,7 @@ private:
       int dst_patch_id,
       tbox::Pointer< hier::PatchLevel<DIM> > src_level,
       int src_patch_id,
+      const tbox::List< hier::IntVector<DIM> >* shifts,
       bool use_time_interpolation);
 
    /*!
@@ -535,7 +539,30 @@ private:
     * can own data that the given part of a fill box receives.
     */
    static hier::Box<DIM> getOwnerRegion(const hier::Box<DIM>& dst_fill_box,
+                                        const hier::Box<DIM>& dst_box,
                                         const hier::IntVector<DIM>& dst_gcw);
+
+   /*!
+    * @brief Return true if some refine item copies data on patch borders
+    * from their owners, which can lie one cell beyond the fill boxes;
+    * otherwise, return false.
+    */
+   bool takesBorderDataFromOwners() const;
+
+   /*!
+    * @brief Construct the transactions from the periodic images of source
+    * patches that the source level does not list and that lie next to the
+    * fill boxes of a destination patch, for the equivalence classes that
+    * take border data from their owners.
+    */
+   void constructUnlistedImageTransactions(
+      tbox::Pointer<tbox::Schedule> fine_priority_schedule,
+      tbox::Pointer<tbox::Schedule> coarse_priority_schedule,
+      const hier::BoxList<DIM>& fill_boxes,
+      tbox::Pointer< hier::PatchLevel<DIM> > dst_level,
+      int dst_patch_id,
+      tbox::Pointer< hier::PatchLevel<DIM> > src_level,
+      bool use_time_interpolation);
 
    /*!
     * @brief This function is called from each constructor to cache local copies
