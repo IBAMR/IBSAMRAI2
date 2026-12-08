@@ -73,6 +73,14 @@ public:
       const bool retry) const;
  
    /*!
+    * @brief Return the part of the given overlap whose destination data
+    * do not lie in or on the boundary of any cell of the given boxes.
+    */
+   virtual tbox::Pointer< hier::BoxOverlap<DIM> > removeOverlapOnBoxes(
+      const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+      const hier::BoxList<DIM>& boxes) const;
+
+   /*!
     * @brief Return the box for this outernode box geometry object.
     */
    const hier::Box<DIM>& getBox() const;

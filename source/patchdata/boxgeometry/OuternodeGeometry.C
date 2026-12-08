@@ -352,6 +352,23 @@ OuternodeGeometry<DIM>::doOverlap(
 
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Outernode data: use the node geometry.                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+OuternodeGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxList<DIM>& boxes) const
+{
+   const NodeGeometry<DIM> geometry(d_box, d_ghosts);
+   return(geometry.removeOverlapOnBoxes(overlap, boxes));
+}
+
 }
 }
 #endif
