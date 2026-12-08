@@ -13,10 +13,11 @@
 #include "BoxList.h"
 
 #include "BoxArray.h"
+#include "BoxTree.h"
 #include "Index.h"
-#ifdef DEBUG_CHECK_ASSERTIONS
 #include "tbox/Utilities.h"
-#endif
+
+#include <climits>
 
 #ifdef DEBUG_NO_INLINE
 #include "BoxList.I"
@@ -306,21 +307,151 @@ template<int DIM> void BoxList<DIM>::intersectBoxes(const BoxList<DIM>& boxes)
 /*
 *************************************************************************
 *                                                                       *
-* Coalesce boxes on the list where possible.  The resulting box list    *
-* will contain a non-overlapping set of boxes covering the identical    *
-* region of index space covered by the original list.  Two boxes may be *
-* coalesced if their union is a box (recall that union is not closed    *
-* over boxes), and they have a non-empty intersection or they are       *
-* adjacent to each other in index space.  Empty boxes on the list are   *
-* removed during this process.  Also, the boxes are coalesced in the    *
-* order in which they appear on the list.  No attempt is made to        *
-* coalesce boxes in any particular way (e.g., to achieve the smallest   *
-* number of boxes).                                                     *
+* Coalesce boxes on the list where possible.  The result is that of     *
+* coalesceBoxesBySearch(), which merges the first box that may be       *
+* coalesced with a later box into the first such later box and then     *
+* starts again from the front of the list.                              *
+*                                                                       *
+* This routine does not start again.  When box i is merged into box j,  *
+* no box before i may be coalesced with a box other than the grown box  *
+* j.  So the boxes before i that may be coalesced with box j are merged *
+* into it in list order, and the search resumes after box i.  The       *
+* candidates are found with a BoxTree of the original boxes: a box may  *
+* be coalesced with box j only if one of the original boxes merged into *
+* it overlaps box j grown by one cell.                                  *
 *                                                                       *
 *************************************************************************
 */
 
 template<int DIM> void BoxList<DIM>::coalesceBoxes()
+{
+   const int nboxes = this ->getNumberOfItems();
+   if (nboxes < 2) return;
+   for (typename BoxList<DIM>::Iterator lb(*this); lb; lb++) {
+      if (lb().empty()) {
+         coalesceBoxesBySearch();
+         return;
+      }
+   }
+
+   const BoxArray<DIM> original_boxes(*this);
+   const BoxTree<DIM> tree(original_boxes);
+   tbox::Array< Box<DIM> > boxes(nboxes);
+   for (int ib = 0; ib < nboxes; ib++) {
+      boxes[ib] = original_boxes[ib];
+   }
+
+   /*
+    * next and prev link the boxes that have not been merged away, in
+    * list order.  owner leads from each original box to the box it has
+    * been merged into.
+    */
+   tbox::Array<int> next(nboxes);
+   tbox::Array<int> prev(nboxes);
+   tbox::Array<int> owner(nboxes);
+   for (int ib = 0; ib < nboxes; ib++) {
+      next[ib] = ib+1;
+      prev[ib] = ib-1;
+      owner[ib] = ib;
+   }
+   next[nboxes-1] = -1;
+
+   auto find_owner = [&owner](int ib) {
+      while (owner[ib] != ib) {
+         owner[ib] = owner[owner[ib]];
+         ib = owner[ib];
+      }
+      return(ib);
+   };
+
+   auto can_coalesce = [&boxes](const int ib, const int jb) {
+      Box<DIM> box(boxes[ib]);
+      return(box.coalesceWith(boxes[jb]));
+   };
+
+   /*
+    * Return the first box after lower and before upper that may be
+    * coalesced with box ib, or -1 if there is none.
+    */
+   tbox::Array<int> indices;
+   auto find_partner = [&](const int ib, const int lower, const int upper) {
+      Box<DIM> grown(boxes[ib]);
+      for (int id = 0; id < DIM; id++) {
+         if (grown.lower(id) > INT_MIN) grown.lower(id)--;
+         if (grown.upper(id) < INT_MAX) grown.upper(id)++;
+      }
+      tree.findOverlapIndices(indices, grown);
+      int partner = upper;
+      for (int i = 0; i < indices.getSize(); i++) {
+         const int jb = find_owner(indices[i]);
+         if ( (lower < jb) && (jb < partner) && (jb != ib)
+              && can_coalesce(ib, jb) ) {
+            partner = jb;
+         }
+      }
+      return( (partner < upper) ? partner : -1 );
+   };
+
+   bool merged = false;
+   int ib = 0;
+   while (ib >= 0) {
+      int jb = next[ib];
+      if ( (jb >= 0) && !can_coalesce(ib, jb) ) {
+         jb = find_partner(ib, ib, nboxes);
+      }
+      if (jb < 0) {
+         ib = next[ib];
+         continue;
+      }
+      merged = true;
+      const int first_box = ib;
+      int kb = ib;
+      while (kb >= 0) {
+         const bool coalesced = boxes[jb].coalesceWith(boxes[kb]);
+#ifdef DEBUG_CHECK_ASSERTIONS
+         TBOX_ASSERT(coalesced);
+#endif
+         NULL_USE(coalesced);
+         owner[kb] = jb;
+         if (prev[kb] >= 0) next[prev[kb]] = next[kb];
+         if (next[kb] >= 0) prev[next[kb]] = prev[kb];
+         if (kb == first_box) ib = next[kb];
+         kb = (prev[ib] >= 0) ? find_partner(jb, -1, first_box) : -1;
+      }
+   }
+
+   if (merged) {
+      int kb = 0;
+      typename BoxList<DIM>::Iterator lb(*this);
+      while (lb) {
+         typename BoxList<DIM>::Iterator item = lb;
+         lb++;
+         if (owner[kb] == kb) {
+            item() = boxes[kb];
+         } else {
+            this ->removeItem(item);
+         }
+         kb++;
+      }
+   }
+
+#ifdef DEBUG_CHECK_ASSERTIONS
+   /*
+    * The result has no empty boxes and no two boxes that may be
+    * coalesced.
+    */
+   for (typename BoxList<DIM>::Iterator lb(*this); lb; lb++) {
+      TBOX_ASSERT(!lb().empty());
+      typename BoxList<DIM>::Iterator lb2 = lb;
+      for (lb2++; lb2; lb2++) {
+         Box<DIM> box(lb());
+         TBOX_ASSERT(!box.coalesceWith(lb2()));
+      }
+   }
+#endif
+}
+
+template<int DIM> void BoxList<DIM>::coalesceBoxesBySearch()
 {
    typename BoxList<DIM>::Iterator tb = this ->listStart();
    while (tb) {
