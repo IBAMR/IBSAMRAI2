@@ -69,10 +69,12 @@ namespace SAMRAI {
  * cells that touch it, comparing the last coordinate first.  When the fill
  * pattern of a refine item restricts overlaps to owned data, as
  * xfer::BoxGeometryFillPattern does, the refine schedule copies each shared
- * datum only from the box that contains its owner.  Outer data are the
- * exception: each outer patch data object has its own copy of the data on
- * its border, so the outer geometries leave overlaps unchanged, and a shared
- * datum of an outer destination can still be copied from several boxes.
+ * datum only from the box that contains its owner.  A coarsen schedule does so
+ * for every datum that is not coarsened from source ghost cells.  Outer data
+ * are the exception: each outer patch data object has its own copy of the
+ * data on its border, so the outer geometries leave overlaps unchanged, and
+ * a shared datum of an outer destination can still be copied from several
+ * boxes.
  *
  * @see hier::BoxOverlap
  * @see hier::PatchDataFactory

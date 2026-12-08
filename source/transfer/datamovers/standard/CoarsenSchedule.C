@@ -119,6 +119,8 @@ template<int DIM>  CoarsenSchedule<DIM>::CoarsenSchedule(
    d_fine_level             = fine_level;
    d_temp_crse_level.setNull();
 
+   d_owned_dst_patch_id = -1;
+
    d_coarsen_patch_strategy = patch_strategy;
 
    d_fill_coarse_data       = fill_coarse_data;
@@ -390,6 +392,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
     * schedule based on chosen generation method.
     */
 
+   d_owned_dst_patch_id = -1;
+
    generateTemporaryLevel();
 
    if (d_fill_coarse_data) {
@@ -420,6 +424,10 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
 
    }
 
+   d_owned_dst_patch_id = -1;
+   d_owned_border_data.clear();
+   d_found_owned_border_data.clear();
+
 }
 
 /*
@@ -448,13 +456,15 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleNSquared()
 
    for (int dp = 0; dp < dst_npatches; dp++) {
 
+      constructUnlistedImageTransactions(dp);
+
       for (int sp = 0; sp < src_npatches; sp++) {
 
          if (dst_mapping.isMappingLocal(dp)
              || src_mapping.isMappingLocal(sp)) {
 
             constructScheduleTransactions(d_crse_level, dp,
-                                          d_temp_crse_level, sp);
+                                          d_temp_crse_level, sp, NULL);
 
          }  // if either source or destination patch is local
 
@@ -496,6 +506,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxGraph()
 
    for (int dp = 0; dp < dst_npatches; dp++) {
 
+      constructUnlistedImageTransactions(dp);
+
       tbox::Array<int> src_nabor_indices;
       if (dst_mapping.isMappingLocal(dp)) {
          src_nabor_indices = box_graph->getSrcOverlapIndices(dp);
@@ -509,7 +521,7 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxGraph()
          int sp = src_nabor_indices[spp];
 
          constructScheduleTransactions(d_crse_level, dp,
-                                       d_temp_crse_level, sp);
+                                       d_temp_crse_level, sp, NULL);
 
       } // loop over source patches
 
@@ -545,6 +557,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
 
    for (int dp = 0; dp < dst_npatches; dp++) {
 
+      constructUnlistedImageTransactions(dp);
+
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
       dst_box_plus_ghosts.grow(dst_growth);
@@ -564,7 +578,7 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
          int sp = src_nabor_indices[spp];
 
          constructScheduleTransactions(d_crse_level, dp,
-                                       d_temp_crse_level, sp);
+                                       d_temp_crse_level, sp, NULL);
 
       } // loop over source patches
 
@@ -591,6 +605,20 @@ template<int DIM> hier::IntVector<DIM> CoarsenSchedule<DIM>::getMaxGhostsToGrow(
       const int src_id = d_coarsen_items[ici]->d_src;
       gcw.max(pd->getPatchDataFactory(src_id)->getGhostCellWidth());
       gcw.max(d_coarsen_items[ici]->d_gcw_to_coarsen);
+
+      /*
+       * Data on the boundary of a destination ghost box may be owned by
+       * the source cells just outside it (see
+       * constructScheduleTransactions()).
+       */
+      tbox::Pointer< hier::PatchDataFactory<DIM> > dst_pdf =
+         d_crse_level->getPatchDescriptor()->
+            getPatchDataFactory(d_coarsen_items[ici]->d_dst);
+      if (dst_pdf->dataLivesOnPatchBorder() &&
+          (d_coarsen_items[ici]->d_gcw_to_coarsen ==
+           s_constant_zero_intvector)) {
+         gcw.max(dst_pdf->getGhostCellWidth() + s_constant_one_intvector);
+      }
    }
 
    hier::IntVector<DIM> growth(1);
@@ -612,7 +640,8 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
    tbox::Pointer< hier::PatchLevel<DIM> > dst_level,
    int dst_patch_id,
    tbox::Pointer< hier::PatchLevel<DIM> > src_level,
-   int src_patch_id)
+   int src_patch_id,
+   const tbox::List< hier::IntVector<DIM> >* shifts)
 {
 #ifdef DEBUG_CHECK_ASSERTIONS
    TBOX_ASSERT(!dst_level.isNull());
@@ -630,17 +659,24 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
    const int num_equiv_classes =
       d_coarsen_classes->getNumberOfEquivalenceClasses();
 
+   if (d_owned_dst_patch_id != dst_patch_id) {
+      d_owned_dst_patch_id = dst_patch_id;
+      d_owned_border_data.resize(num_equiv_classes);
+      d_found_owned_border_data.assign(num_equiv_classes, false);
+   }
+
    /*
     * Test all potential intersections between source box and fill
     * boxes including boxes shifted via periodic boundary conditions.
     * If there are periodic shifts, the source is always shifted
-    * relative to the destination.
+    * relative to the destination.  If shifts are given, test only them.
     */
 
    typename tbox::List< hier::IntVector<DIM> >::Iterator
-      sh(src_level->getShiftsForPatch(src_patch_id));
+      sh(shifts != NULL ? *shifts :
+         src_level->getShiftsForPatch(src_patch_id));
 
-   bool zero_shift = true;
+   bool zero_shift = (shifts == NULL);
 
    while (sh || zero_shift) {
 
@@ -672,6 +708,28 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
          hier::Box<DIM> dst_fill_box(hier::Box<DIM>::grow(dst_box, dst_gcw));
 
+         /*
+          * Copy each datum on a patch border only from the source patch
+          * that owns it (see hier::BoxGeometry).  Data coarsened from
+          * source ghost cells have no owner, so they are not restricted.
+          * Data on the boundary of the destination ghost box may be owned
+          * by the cells just outside it.
+          */
+         const bool take_from_owners = dst_pdf->dataLivesOnPatchBorder() &&
+            (rep_item.d_gcw_to_coarsen == s_constant_zero_intvector);
+         if (shifts != NULL && !take_from_owners) {
+            continue;
+         }
+         const hier::Box<DIM> owner_region(
+            hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+         tbox::Pointer< hier::BoxGeometry<DIM> > dst_geometry =
+            dst_pdf->getBoxGeometry(dst_box);
+         if (take_from_owners && !d_found_owned_border_data[nc]) {
+            findOwnedBorderData(d_owned_border_data[nc], dst_fill_box,
+                                *dst_geometry, src_level);
+            d_found_owned_border_data[nc] = true;
+         }
+
          hier::Box<DIM> test_mask(dst_fill_box*shifted);
          if ( test_mask.empty() &&
               (dst_gcw == s_constant_zero_intvector) &&
@@ -680,6 +738,9 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                       hier::Box<DIM>::grow(dst_fill_box,
                                       s_constant_one_intvector));
             test_mask = tmp_dst_fill_box * shifted;
+         }
+         if (test_mask.empty() && take_from_owners) {
+            test_mask = owner_region * shifted;
          }
          hier::Box<DIM> src_mask( hier::Box<DIM>::shift(test_mask,-shift) );
 
@@ -690,12 +751,10 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
          src_mask += test_mask;
 
-         tbox::Pointer< hier::BoxOverlap<DIM> > overlap = 
-            dst_pdf->getBoxGeometry(dst_box)
-                        ->calculateOverlap(
-                          *src_pdf->getBoxGeometry(src_box),
-                          src_mask,
-                          true, shift);
+         tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
+            dst_geometry->calculateOverlap(*src_pdf->getBoxGeometry(src_box),
+                                           src_mask,
+                                           true, shift);
 
          if (overlap.isNull()) {
 	    TBOX_ERROR("Internal CoarsenSchedule<DIM> error..."
@@ -703,6 +762,11 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                        << "\n src box = " << src_box
                        << "\n dst box = " << dst_box
                        << "\n src mask = " << src_mask << std::endl);
+         }
+
+         if (take_from_owners && !overlap->isOverlapEmpty()) {
+            overlap = dst_geometry->restrictOverlapToOwnedData(
+               overlap, owner_region * shifted, d_owned_border_data[nc]);
          }
 
          if (!overlap->isOverlapEmpty()) {
@@ -732,6 +796,118 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
    }  // iterate over valid shifts of source patch
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Find the border data owned by the source cells near a fill box.       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void CoarsenSchedule<DIM>::findOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::Box<DIM>& dst_fill_box,
+   const hier::BoxGeometry<DIM>& dst_geometry,
+   const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const
+{
+   const hier::Box<DIM> owner_region(
+      hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+   hier::BoxList<DIM> src_cells(owner_region);
+   hier::BoxList<DIM> uncovered_cells(owner_region);
+   src_level->getBoxTree()->removeIntersections(uncovered_cells);
+   /*
+    * Only the cells that unlisted images cover are needed here.
+    */
+   std::vector<int> image_patch_ids;
+   std::vector< hier::IntVector<DIM> > image_shifts;
+   src_level->findUnlistedPeriodicImages(image_patch_ids, image_shifts,
+                                         uncovered_cells, dst_fill_box);
+   if (!uncovered_cells.isEmpty()) {
+      src_cells.removeIntersections(uncovered_cells);
+   }
+
+   dst_geometry.computeOwnedBorderData(owned_border_data, src_cells);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Transactions from periodic images that the level does not list.       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+CoarsenSchedule<DIM>::constructUnlistedImageTransactions(int dst_patch_id)
+{
+   const hier::IntVector<DIM> periodic_shift =
+      d_crse_level->getGridGeometry()->getPeriodicShift(
+         d_crse_level->getRatio());
+   if (periodic_shift == s_constant_zero_intvector) {
+      return;
+   }
+
+   /*
+    * Search next to and inside the largest destination ghost box whose
+    * border data come from their owners.  That region contains the regions
+    * of the other such classes, so it finds every image that one of them
+    * needs.  Each equivalence class then copies from these images only the
+    * data that it owns.
+    */
+   tbox::Pointer< hier::PatchDescriptor<DIM> > dst_patch_descriptor =
+      d_crse_level->getPatchDescriptor();
+   bool take_from_owners = false;
+   hier::IntVector<DIM> dst_gcw(0);
+   const int num_equiv_classes =
+      d_coarsen_classes->getNumberOfEquivalenceClasses();
+   for (int nc = 0; nc < num_equiv_classes; nc++) {
+      const typename xfer::CoarsenClasses<DIM>::Data& rep_item =
+         d_coarsen_classes->getClassRepresentative(nc);
+      tbox::Pointer< hier::PatchDataFactory<DIM> > dst_pdf =
+         dst_patch_descriptor->getPatchDataFactory(rep_item.d_dst);
+      if (dst_pdf->dataLivesOnPatchBorder() &&
+          (rep_item.d_gcw_to_coarsen == s_constant_zero_intvector)) {
+         take_from_owners = true;
+         dst_gcw.max(dst_pdf->getGhostCellWidth());
+      }
+   }
+   if (!take_from_owners) {
+      return;
+   }
+
+   const hier::Box<DIM> dst_fill_box(
+      hier::Box<DIM>::grow(d_crse_level->getBoxes()[dst_patch_id], dst_gcw));
+   const hier::Box<DIM> owner_region(
+      hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+   if (d_temp_crse_level->getPhysicalDomain().getBoundingBox().
+          contains(owner_region)) {
+      return;
+   }
+
+   hier::BoxList<DIM> uncovered_cells(owner_region);
+   d_temp_crse_level->getBoxTree()->removeIntersections(uncovered_cells);
+   std::vector<int> src_patch_ids;
+   std::vector< hier::IntVector<DIM> > shifts;
+   d_temp_crse_level->findUnlistedPeriodicImages(src_patch_ids, shifts,
+                                                 uncovered_cells,
+                                                 dst_fill_box);
+
+   const hier::ProcessorMapping& dst_mapping =
+      d_crse_level->getProcessorMapping();
+   const hier::ProcessorMapping& src_mapping =
+      d_temp_crse_level->getProcessorMapping();
+   for (std::size_t n = 0; n < src_patch_ids.size(); n++) {
+      if (dst_mapping.isMappingLocal(dst_patch_id) ||
+          src_mapping.isMappingLocal(src_patch_ids[n])) {
+         tbox::List< hier::IntVector<DIM> > image_shift;
+         image_shift.appendItem(shifts[n]);
+         constructScheduleTransactions(d_crse_level, dst_patch_id,
+                                       d_temp_crse_level, src_patch_ids[n],
+                                       &image_shift);
+      }
+   }
 }
 
 /*
