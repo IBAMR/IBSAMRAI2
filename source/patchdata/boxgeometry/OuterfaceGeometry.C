@@ -169,6 +169,42 @@ tbox::Pointer< hier::BoxOverlap<DIM> > OuterfaceGeometry<DIM>::doOverlap(
    return(tbox::Pointer< hier::BoxOverlap<DIM> >(overlap));
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Outerface data: no owned border data.                                 *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+OuterfaceGeometry<DIM>::computeOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::BoxList<DIM>& src_cells) const
+{
+   NULL_USE(src_cells);
+   owned_border_data.resizeArray(0);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Outerface data: the overlap is unchanged.                             *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+OuterfaceGeometry<DIM>::restrictOverlapToOwnedData(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::Box<DIM>& src_box,
+   const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const
+{
+   NULL_USE(src_box);
+   NULL_USE(owned_border_data);
+   return(overlap);
+}
+
 }
 }
 #endif

@@ -174,6 +174,64 @@ void NodeGeometry<DIM>::computeDestinationBoxes(
 }
 
 
+/*
+*************************************************************************
+*                                                                       *
+* Border data owned by each source cell.  A node is touched by the cell *
+* with the same index and by the cells below it in any combination of   *
+* directions.                                                           *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+NodeGeometry<DIM>::computeOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::BoxList<DIM>& src_cells) const
+{
+   const std::vector< hier::IntVector<DIM> > offsets =
+      hier::BoxGeometry<DIM>::getBorderOffsets(hier::IntVector<DIM>(1));
+
+   hier::BoxList<DIM> boxes(src_cells);
+   boxes.coalesceBoxes();
+
+   owned_border_data.resizeArray(static_cast<int>(offsets.size()) - 1);
+   hier::BoxGeometry<DIM>::computeOwnedBorderBoxes(
+      owned_border_data, 0, boxes, offsets);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Restrict a node overlap to owned data.                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+NodeGeometry<DIM>::restrictOverlapToOwnedData(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::Box<DIM>& src_box,
+   const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const
+{
+   const std::vector< hier::IntVector<DIM> > offsets =
+      hier::BoxGeometry<DIM>::getBorderOffsets(hier::IntVector<DIM>(1));
+   const NodeOverlap<DIM>* t_overlap =
+      dynamic_cast<const NodeOverlap<DIM>*>(overlap.getPointer());
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(t_overlap != NULL);
+   TBOX_ASSERT(owned_border_data.getSize() ==
+               static_cast<int>(offsets.size()) - 1);
+#endif
+
+   hier::BoxList<DIM> dst_boxes;
+   hier::BoxGeometry<DIM>::intersectOverlapBoxes(
+      dst_boxes, t_overlap->getDestinationBoxList(), src_box,
+      owned_border_data, 0, offsets);
+
+   return(new NodeOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
+}
+
 }
 }
 #endif
