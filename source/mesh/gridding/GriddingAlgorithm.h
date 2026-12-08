@@ -652,6 +652,31 @@ private:
       const int buffer_size) const;
 
    /*
+    * Apply one direction of the computation of the buffered tags in
+    * bufferTagsOnLevel().  work and scratch hold the cells of box, in
+    * the order of array data.
+    */
+   static void growBufferDistance(
+      int* work,
+      int* scratch,
+      const hier::Box<DIM>& box,
+      const int direction,
+      const int buffer_size);
+
+   /*
+    * Apply one direction of the box growth that bufferTagsOnLevel() uses
+    * to set the tags around buffered tags.  work and scratch hold the
+    * cells of box, in the order of array data, and no value of work may
+    * exceed max_width.
+    */
+   static void growBufferBoxes(
+      int* work,
+      int* scratch,
+      const hier::Box<DIM>& box,
+      const int direction,
+      const int max_width);
+
+   /*
     * Extend tags that are within the ghost cell width to the physical
     * domain boundary to the boundary.
     */
