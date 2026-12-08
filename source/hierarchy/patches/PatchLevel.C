@@ -533,9 +533,9 @@ template<int DIM> void hier::PatchLevel<DIM>::setRefinedPatchLevel(
     */
    for (int p = 0; p < d_number_patches; p++) {
       d_patch_touches_regular_boundary[p] =
-         coarse_level->d_patch_touches_regular_boundary[p];
+         coarse_level->patchTouchesRegularBoundary(p);
       d_patch_touches_periodic_boundary[p] =
-         coarse_level->d_patch_touches_periodic_boundary[p];
+         coarse_level->patchTouchesPeriodicBoundary(p);
    }
 
    d_geometry->computeShiftsForLevel(d_shifts, *this, d_physical_domain);
@@ -678,14 +678,13 @@ template<int DIM> void PatchLevel<DIM>::setCoarsenedPatchLevel(
                                     defer_boundary_box_creation);
 
    /*
-    * A coarsened level takes the fine level's boundary flags, as its patch
-    * geometries above take the fine level's flags for each side.
+    * Each coarsened patch touches the same boundaries as its fine patch.
     */
    for (int p = 0; p < d_number_patches; p++) {
       d_patch_touches_regular_boundary[p] =
-         fine_level->d_patch_touches_regular_boundary[p];
+         fine_level->patchTouchesRegularBoundary(p);
       d_patch_touches_periodic_boundary[p] =
-         fine_level->d_patch_touches_periodic_boundary[p];
+         fine_level->patchTouchesPeriodicBoundary(p);
    }
 
    if (!defer_boundary_box_creation) {
@@ -980,8 +979,7 @@ template<int DIM> tbox::Pointer< BoxTree<DIM> > PatchLevel<DIM>::getBoxTree()
  * ************************************************************************
  *
  * Private member function that sets arrays indicating whether patches
- * touch domain boundary.  NOTE: This function should only be called 
- * after the grid geometry has set the patch geometry on each patch.
+ * touch domain boundary.
  *
  * ************************************************************************
  */
