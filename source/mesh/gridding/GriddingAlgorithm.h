@@ -757,6 +757,22 @@ private:
    static int qsortBoxCompare(const void *v, const void *w);
 
    /*
+    * Add to boxes, which are in the index space of level, their periodic
+    * images that meet the bounding box of the physical domain of level.
+    */
+   static void addPeriodicImages(
+      hier::BoxList<DIM>& boxes,
+      const hier::PatchLevel<DIM>& level);
+
+   /*
+    * Return width with its components in the periodic directions of
+    * grid_geometry set to zero.
+    */
+   static hier::IntVector<DIM> withoutPeriodicDirections(
+      const hier::IntVector<DIM>& width,
+      const hier::GridGeometry<DIM>& grid_geometry);
+
+   /*
     * Static members for managing shared tag data among multiple
     * GriddingAlgorithm objects.
     */
