@@ -279,9 +279,8 @@ template<int DIM> struct BalanceUtilities
 
 private:
    /*
-    * binPack()'s assignment: the choices of a scan of all processors, in
-    * O(log nproc) per box in the usual case.  work holds the starting
-    * workload of each processor and is updated.
+    * Assign each box to a processor as binPack() does.  work holds the
+    * starting workload of each processor and is updated.
     */
    static void privateBinPackWithOrderedSet(
       hier::ProcessorMapping& mapping,

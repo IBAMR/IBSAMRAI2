@@ -19,7 +19,7 @@
 #include "tbox/Utilities.h"
 #include "tbox/MathUtilities.h"
 
-#include <limits>
+#include <cmath>
 #include <set>
 #include <utility>
 
@@ -907,11 +907,7 @@ template<int DIM> double BalanceUtilities<DIM>::computeNonUniformWorkload(
 /*
 *************************************************************************
 *                                                                       *
-* Assign each box to the processor that a scan of all processors would  *
-* choose, found through an ordered set of (work, processor number) in   *
-* O(log nproc) per box in the usual case.  d = avg_work - (work +       *
-* weight) does not increase with the work, so in that order the         *
-* processors where the box fits (d >= 0) come first.                    *
+* Assign each box to a processor for binPack().                         *
 *                                                                       *
 *************************************************************************
 */
@@ -924,6 +920,11 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
    const int nboxes = weights.getSize();
    const int nproc = work.getSize();
 
+   /*
+    * Order the processors by (work, processor number).  Since
+    * d = avg_work - (work + weight) does not increase with the work, the
+    * processors where the box fits (d >= 0) come first.
+    */
    std::set< std::pair<double,int> > procs;
    for (int p = 0; p < nproc; p++) {
       procs.insert(std::make_pair(work[p], p));
@@ -932,7 +933,9 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
    for (int b = 0; b < nboxes; b++) {
       const double weight = weights[b];
 
-      // First processor, in order, where the box does not fit.
+      // First processor, in order, where the box does not fit.  The loops
+      // correct upper_bound() where its test, work <= avg_work - weight,
+      // rounds differently from avg_work - (work + weight) >= 0.
       auto it =
          procs.upper_bound(std::make_pair(avg_work - weight, nproc));
       while (it != procs.end() && avg_work-(it->first+weight) >= 0.0) {
@@ -974,7 +977,6 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
          }
       }
 
-      // Reuse the node: no allocation per box.
 #ifdef DEBUG_CHECK_ASSERTIONS
       // The scan's choice, which the set must reproduce.
       int scan_proc = 0;
@@ -990,6 +992,7 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
       TBOX_ASSERT(proc == scan_proc);
 #endif
 
+      // Reuse the node: no allocation per box.
       auto node = procs.extract(std::make_pair(work[proc], proc));
 #ifdef DEBUG_CHECK_ASSERTIONS
       TBOX_ASSERT(!node.empty());
@@ -1032,9 +1035,7 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
 
    double avg_work = 0.0;
    for (int w = 0; w < nboxes; w++) {
-      // Also false for NaN.
-      if (!(weights[w] >= 0.0 &&
-            weights[w] <= std::numeric_limits<double>::max())) {
+      if (!std::isfinite(weights[w]) || weights[w] < 0.0) {
          TBOX_ERROR("BalanceUtilities::binPack():  weight " << w << " is "
                     << weights[w] << ".\n"
                     << "Weights must be finite and nonnegative." << std::endl);
@@ -1051,11 +1052,8 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
    /*
     * Assign each box to the processor where it fits most tightly under the
     * average workload: the smallest d = avg_work - (work + weight) with
-    * d >= 0, or, if it fits nowhere, the largest d; equal values of d go to
-    * the lowest processor number.  An ordered set finds that processor in
-    * O(log nproc) per box in the usual case, where a scan of all processors
-    * costs O(nproc); many work values that round to the same d make the
-    * walk longer.
+    * d >= 0, or, if it fits nowhere, the largest d.  Equal values of d go
+    * to the lowest processor number.
     */
    privateBinPackWithOrderedSet(mapping, weights, work, avg_work);
 
