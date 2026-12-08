@@ -474,13 +474,14 @@ public:
 private:
 
    /*
-    * Set the boundary flags of every patch on the level from the flags of
-    * each side, which GridGeometry::findPatchesTouchingBoundaries() computes
-    * for every patch.
+    * Set the boundary flags of each patch from the per-side flags that
+    * GridGeometry::findPatchesTouchingBoundaries() computes.
     */
    void setPatchTouchesBoundaryArrays(
-      const tbox::Array< tbox::Array< tbox::Array<bool> > >& touches_regular_bdry,
-      const tbox::Array< tbox::Array< tbox::Array<bool> > >& touches_periodic_bdry);
+      const tbox::Array< tbox::Array< tbox::Array<bool> > >&
+         touches_regular_bdry,
+      const tbox::Array< tbox::Array< tbox::Array<bool> > >&
+         touches_periodic_bdry);
 
    /*!
     * Allocate static timers.

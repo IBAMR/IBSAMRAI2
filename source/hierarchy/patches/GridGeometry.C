@@ -166,12 +166,11 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
    BoxList<DIM> domain_interior(domain);
 
    /*
-    * A patch can touch a regular boundary only at an edge or a node, with
-    * no regular face, only if the domain has more than one box and at
-    * least two directions are not periodic.  Only then is the search
-    * below needed, with the domain grown by the periodic shift: near the
-    * domain, a cell outside it is outside the domain and its periodic
-    * images, since a valid domain spans each periodic direction.
+    * A patch with no regular boundary face can touch a regular boundary at
+    * an edge or a node only if the domain has more than one box and at
+    * least two directions are not periodic.  Near the domain, a cell outside
+    * the domain grown by the periodic shift is outside the domain and its
+    * periodic images, since a valid domain spans each periodic direction.
     */
    int non_periodic_directions = 0;
    for (int d = 0; d < DIM; d++) {
@@ -189,9 +188,8 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
 
    /*
     * In a one-box domain, a patch box inside the domain touches the
-    * boundary only through faces, on the sides where its bounds equal the
-    * domain's, so its flags follow from comparing the two boxes.  Other
-    * boxes, such as boxes of a temporary level that cross a periodic
+    * boundary on the sides where its bounds equal the domain's.  Boxes that
+    * leave the domain, as on a temporary level that crosses a periodic
     * boundary, take the general path below.
     */
    const bool one_box_domain = (domain.getNumberOfBoxes() == 1);
@@ -275,13 +273,10 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
          }
 
          /*
-          * A patch that touches no regular boundary through a face can
-          * touch one only at an edge or a node, as at the concave corner of
-          * an L-shaped domain, whether or not it touches a periodic
-          * boundary.  Such a patch has cells in the layer around it that
-          * are outside the domain and its periodic images.  A patch that
-          * touches a regular boundary through a face already gets every
-          * boundary box from getBoundaryBoxes().
+          * A patch with no regular boundary face can still touch a regular
+          * boundary at an edge or a node, as at the concave corner of an
+          * L-shaped domain.  A patch with a regular boundary face already
+          * gets every boundary box from getBoundaryBoxes().
           */
          if (!regular_bdry_located && find_edge_contact) {
             BoxList<DIM> physical_list(bdry_list);
@@ -292,43 +287,25 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
                }
 
                /*
-                * A side touches the boundary if some cell of the layer
-                * beyond it is outside the domain because of this direction:
-                * moved back into the patch's extent in this direction, it is
-                * inside.  The other cells beyond it, such as the ends of a
-                * column along an edge parallel to this direction, are
-                * outside because of other directions.
+                * A side touches the boundary if a cell just beyond it is
+                * outside the domain and its periodic images, while the next
+                * cell toward the patch in this direction is inside them.
                 */
-               bool lower_side = false;
-               bool upper_side = false;
-               for (typename BoxList<DIM>::Iterator bl(physical_list);
-                    bl && !(lower_side && upper_side); bl++) {
-                  for (int side = 0; side < 2; side++) {
-                     const int beyond = (side == 0) ? box.lower(nd) - 1
-                                                    : box.upper(nd) + 1;
-                     if (bl().lower(nd) > beyond || bl().upper(nd) < beyond) {
-                        continue;
-                     }
-                     Box<DIM> moved(bl());
-                     moved.lower(nd) = moved.upper(nd) =
-                        (side == 0) ? box.lower(nd) : box.upper(nd);
-                     BoxList<DIM> inside(moved);
-                     inside.intersectBoxes(image_domain);
-                     if (!inside.isEmpty()) {
-                        (side == 0 ? lower_side : upper_side) = true;
-                     }
+               for (int side = 0; side < 2; side++) {
+                  Box<DIM> beyond(Box<DIM>::grow(box, IntVector<DIM>(1)));
+                  IntVector<DIM> inward(0);
+                  if (side == 0) {
+                     beyond.upper(nd) = box.lower(nd) - 1;
+                     inward(nd) = 1;
+                  } else {
+                     beyond.lower(nd) = box.upper(nd) + 1;
+                     inward(nd) = -1;
                   }
-               }
-
-               if (lower_side) { 
-                  touches_regular_bdry[ip][nd][0] = true;
-               } else {
-                  touches_regular_bdry[ip][nd][0] = false;
-               }
-               if (upper_side) { 
-                  touches_regular_bdry[ip][nd][1] = true;
-               } else {
-                  touches_regular_bdry[ip][nd][1] = false;
+                  BoxList<DIM> moved(physical_list);
+                  moved.intersectBoxes(beyond);
+                  moved.shift(inward);
+                  moved.intersectBoxes(image_domain);
+                  touches_regular_bdry[ip][nd][side] = !moved.isEmpty();
                }
             }
          }
