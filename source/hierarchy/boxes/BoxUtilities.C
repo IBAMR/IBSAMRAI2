@@ -16,8 +16,6 @@
 #include <stdlib.h>
 
 #include <algorithm>
-#include <climits>
-#include <cstdint>
 #include <iterator>
 #include <vector>
 
@@ -1700,25 +1698,12 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
    }
 
    /*
-    * The overlapping boxes are found with a BoxTree unless the bounding
-    * box of the boxes, grown by one cell, reaches past INT_MAX/2 cells
-    * from the origin or spans more than INT_MAX/2 cells in some
-    * direction.  BoxTreeNode finds the midpoint of a span by adding its
-    * two ends, so that sum could otherwise overflow.  Without a tree,
+    * The overlapping boxes are found with a BoxTree unless the boxes,
+    * grown by one cell, are too far apart for one.  Without a tree,
     * every later box is checked.
     */
-   bool use_tree = true;
-   const Box<DIM> bounding_box = boxes.getBoundingBox();
-   for (int id = 0; id < DIM; id++) {
-      const std::int64_t lower =
-         static_cast<std::int64_t>(bounding_box.lower(id)) - 1;
-      const std::int64_t upper =
-         static_cast<std::int64_t>(bounding_box.upper(id)) + 1;
-      if ( (lower < -(INT_MAX/2)) || (upper > INT_MAX/2) ||
-           (upper - lower + 1 > INT_MAX/2) ) {
-         use_tree = false;
-      }
-   }
+   const bool use_tree =
+      BoxTree<DIM>::canHold(boxes.getBoundingBox(), 1);
    tbox::Pointer< BoxTree<DIM> > tree;
    if (use_tree) {
       tree = new BoxTree<DIM>(boxes);

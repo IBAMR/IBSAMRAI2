@@ -17,6 +17,8 @@
 #include "tbox/Utilities.h"
 
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 #include <iostream>
 #include <iomanip>
 
@@ -27,6 +29,27 @@
 
 namespace SAMRAI {
    namespace hier {
+
+/*
+ * BoxTreeNode finds the midpoint of a span by adding its two ends, and
+ * BoxTree adds a bin size of up to the span to the span.  Either sum
+ * could overflow without these limits.
+ */
+template<int DIM> bool BoxTree<DIM>::canHold(const Box<DIM>& box,
+                                             const int width)
+{
+   for (int id = 0; id < DIM; id++) {
+      const std::int64_t lower =
+         static_cast<std::int64_t>(box.lower(id)) - width;
+      const std::int64_t upper =
+         static_cast<std::int64_t>(box.upper(id)) + width;
+      if ( (lower < -(INT_MAX/2)) || (upper > INT_MAX/2) ||
+           (upper - lower + 1 > INT_MAX/2) ) {
+         return(false);
+      }
+   }
+   return(true);
+}
 
 /*
  * ************************************************************************
