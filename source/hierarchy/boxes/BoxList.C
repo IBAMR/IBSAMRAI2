@@ -13,11 +13,11 @@
 #include "BoxList.h"
 
 #include "BoxArray.h"
-#include "BoxTree.h"
 #include "Index.h"
 #include "tbox/Utilities.h"
 
-#include <climits>
+#include <algorithm>
+#include <utility>
 
 #ifdef DEBUG_NO_INLINE
 #include "BoxList.I"
@@ -315,10 +315,13 @@ template<int DIM> void BoxList<DIM>::intersectBoxes(const BoxList<DIM>& boxes)
 * This routine does not start again.  When box i is merged into box j,  *
 * no box before i may be coalesced with a box other than the grown box  *
 * j.  So the boxes before i that may be coalesced with box j are merged *
-* into it in list order, and the search resumes after box i.  The       *
-* candidates are found with a BoxTree of the original boxes: a box may  *
-* be coalesced with box j only if one of the original boxes merged into *
-* it overlaps box j grown by one cell.                                  *
+* into it in list order, and the search resumes after box i.            *
+*                                                                       *
+* Two boxes may be coalesced only if they have the same face in some    *
+* direction and their intervals in that direction overlap or touch, or  *
+* if one box contains the other.  The first kind are found from lists   *
+* of the boxes with the same face, and the second kind among the boxes  *
+* that overlap another box.                                             *
 *                                                                       *
 *************************************************************************
 */
@@ -335,7 +338,6 @@ template<int DIM> void BoxList<DIM>::coalesceBoxes()
    }
 
    const BoxArray<DIM> original_boxes(*this);
-   const BoxTree<DIM> tree(original_boxes);
    tbox::Array< Box<DIM> > boxes(nboxes);
    for (int ib = 0; ib < nboxes; ib++) {
       boxes[ib] = original_boxes[ib];
@@ -343,50 +345,64 @@ template<int DIM> void BoxList<DIM>::coalesceBoxes()
 
    /*
     * next and prev link the boxes that have not been merged away, in
-    * list order.  owner leads from each original box to the box it has
-    * been merged into.
+    * list order.
     */
    tbox::Array<int> next(nboxes);
    tbox::Array<int> prev(nboxes);
-   tbox::Array<int> owner(nboxes);
+   tbox::Array<bool> alive(nboxes);
    for (int ib = 0; ib < nboxes; ib++) {
       next[ib] = ib+1;
       prev[ib] = ib-1;
-      owner[ib] = ib;
+      alive[ib] = true;
    }
    next[nboxes-1] = -1;
 
-   auto find_owner = [&owner](int ib) {
-      while (owner[ib] != ib) {
-         owner[ib] = owner[owner[ib]];
-         ib = owner[ib];
-      }
-      return(ib);
-   };
+   tbox::Array<bool> overlapping(nboxes);
+   findOverlappingBoxes(boxes, overlapping);
+   tbox::Array<int> overlapping_boxes(nboxes);
+   int noverlapping = 0;
+   for (int ib = 0; ib < nboxes; ib++) {
+      if (overlapping[ib]) overlapping_boxes[noverlapping++] = ib;
+   }
 
-   auto can_coalesce = [&boxes](const int ib, const int jb) {
-      Box<DIM> box(boxes[ib]);
-      return(box.coalesceWith(boxes[jb]));
-   };
+   std::map< std::array<int, 2*DIM-1>, int > faces;
+   tbox::Array<int> face_next(DIM*nboxes);
+   tbox::Array<int> face_prev(DIM*nboxes);
+   for (int ib = 0; ib < nboxes; ib++) {
+      for (int id = 0; id < DIM; id++) {
+         insertFace(faces, face_next, face_prev, boxes[ib], ib*DIM + id);
+      }
+   }
 
    /*
     * Return the first box after lower and before upper that may be
-    * coalesced with box ib, or -1 if there is none.
+    * coalesced with box ib, or -1 if there is none.  Bounds are compared
+    * in 64 bits so that adding one cannot overflow.
     */
-   tbox::Array<int> indices;
    auto find_partner = [&](const int ib, const int lower, const int upper) {
-      Box<DIM> grown(boxes[ib]);
-      for (int id = 0; id < DIM; id++) {
-         if (grown.lower(id) > INT_MIN) grown.lower(id)--;
-         if (grown.upper(id) < INT_MAX) grown.upper(id)++;
-      }
-      tree.findOverlapIndices(indices, grown);
+      const Box<DIM>& box = boxes[ib];
       int partner = upper;
-      for (int i = 0; i < indices.getSize(); i++) {
-         const int jb = find_owner(indices[i]);
-         if ( (lower < jb) && (jb < partner) && (jb != ib)
-              && can_coalesce(ib, jb) ) {
-            partner = jb;
+      for (int id = 0; id < DIM; id++) {
+         for (int pass = 0; pass < 2; pass++) {
+            const tbox::Array<int>& link = (pass == 0) ? face_prev : face_next;
+            for (int entry = link[ib*DIM + id]; entry >= 0;
+                 entry = link[entry]) {
+               const int jb = entry/DIM;
+               if ( (lower < jb) && (jb < partner)
+                    && (boxes[jb].upper(id) + 1LL >= box.lower(id))
+                    && (box.upper(id) + 1LL >= boxes[jb].lower(id)) ) {
+                  partner = jb;
+               }
+            }
+         }
+      }
+      if (overlapping[ib]) {
+         for (int io = 0; io < noverlapping; io++) {
+            const int jb = overlapping_boxes[io];
+            if ( (lower < jb) && (jb < partner) && (jb != ib) && alive[jb]
+                 && (box.contains(boxes[jb]) || boxes[jb].contains(box)) ) {
+               partner = jb;
+            }
          }
       }
       return( (partner < upper) ? partner : -1 );
@@ -396,8 +412,11 @@ template<int DIM> void BoxList<DIM>::coalesceBoxes()
    int ib = 0;
    while (ib >= 0) {
       int jb = next[ib];
-      if ( (jb >= 0) && !can_coalesce(ib, jb) ) {
-         jb = find_partner(ib, ib, nboxes);
+      if (jb >= 0) {
+         Box<DIM> box(boxes[ib]);
+         if (!box.coalesceWith(boxes[jb])) {
+            jb = find_partner(ib, ib, nboxes);
+         }
       }
       if (jb < 0) {
          ib = next[ib];
@@ -407,12 +426,26 @@ template<int DIM> void BoxList<DIM>::coalesceBoxes()
       const int first_box = ib;
       int kb = ib;
       while (kb >= 0) {
+         for (int id = 0; id < DIM; id++) {
+            eraseFace(faces, face_next, face_prev, boxes[kb], kb*DIM + id);
+         }
+         const Box<DIM> old_box(boxes[jb]);
          const bool coalesced = boxes[jb].coalesceWith(boxes[kb]);
 #ifdef DEBUG_CHECK_ASSERTIONS
          TBOX_ASSERT(coalesced);
 #endif
          NULL_USE(coalesced);
-         owner[kb] = jb;
+         for (int id = 0; id < DIM; id++) {
+            if (getFace(old_box, id) != getFace(boxes[jb], id)) {
+               eraseFace(faces, face_next, face_prev, old_box, jb*DIM + id);
+               insertFace(faces, face_next, face_prev, boxes[jb], jb*DIM + id);
+            }
+         }
+         if (overlapping[kb] && !overlapping[jb]) {
+            overlapping[jb] = true;
+            overlapping_boxes[noverlapping++] = jb;
+         }
+         alive[kb] = false;
          if (prev[kb] >= 0) next[prev[kb]] = next[kb];
          if (next[kb] >= 0) prev[next[kb]] = prev[kb];
          if (kb == first_box) ib = next[kb];
@@ -426,7 +459,7 @@ template<int DIM> void BoxList<DIM>::coalesceBoxes()
       while (lb) {
          typename BoxList<DIM>::Iterator item = lb;
          lb++;
-         if (owner[kb] == kb) {
+         if (alive[kb]) {
             item() = boxes[kb];
          } else {
             this ->removeItem(item);
@@ -476,6 +509,126 @@ template<int DIM> void BoxList<DIM>::coalesceBoxesBySearch()
       } else {
          tb++;
       }
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Find the boxes that overlap another box.  The boxes are sorted by     *
+* their lower bounds in the direction in which they are thinnest        *
+* relative to their bounding box, and each box is compared with the     *
+* boxes after it until their lower bounds pass its upper bound.  The    *
+* extents are summed as doubles, which cannot overflow.                 *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void BoxList<DIM>::findOverlappingBoxes(
+   const tbox::Array< Box<DIM> >& boxes,
+   tbox::Array<bool>& overlapping)
+{
+   const int nboxes = boxes.getSize();
+
+   Box<DIM> bounding_box;
+   for (int ib = 0; ib < nboxes; ib++) {
+      bounding_box += boxes[ib];
+   }
+   int sweep = 0;
+   double sweep_extent = 0.0;
+   for (int id = 0; id < DIM; id++) {
+      double extent = 0.0;
+      for (int ib = 0; ib < nboxes; ib++) {
+         extent += static_cast<double>(boxes[ib].upper(id))
+                   - static_cast<double>(boxes[ib].lower(id)) + 1.0;
+      }
+      extent /= static_cast<double>(bounding_box.upper(id))
+                - static_cast<double>(bounding_box.lower(id)) + 1.0;
+      if ( (id == 0) || (extent < sweep_extent) ) {
+         sweep = id;
+         sweep_extent = extent;
+      }
+   }
+
+   tbox::Array< std::pair<int,int> > order(nboxes);
+   for (int ib = 0; ib < nboxes; ib++) {
+      order[ib] = std::make_pair(boxes[ib].lower(sweep), ib);
+      overlapping[ib] = false;
+   }
+   std::sort(order.getPointer(), order.getPointer() + nboxes);
+
+   for (int io = 0; io < nboxes; io++) {
+      const Box<DIM>& box = boxes[order[io].second];
+      for (int jo = io+1;
+           (jo < nboxes) && (order[jo].first <= box.upper(sweep)); jo++) {
+         if (box.intersects(boxes[order[jo].second])) {
+            overlapping[order[io].second] = true;
+            overlapping[order[jo].second] = true;
+         }
+      }
+   }
+}
+
+template<int DIM> std::array<int, 2*DIM-1> BoxList<DIM>::getFace(
+   const Box<DIM>& box,
+   const int dir)
+{
+   std::array<int, 2*DIM-1> face;
+   face[0] = dir;
+   int ik = 1;
+   for (int id = 0; id < DIM; id++) {
+      if (id != dir) {
+         face[ik++] = box.lower(id);
+         face[ik++] = box.upper(id);
+      }
+   }
+   return(face);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* An entry is added at the front of the list for its face.              *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void BoxList<DIM>::insertFace(
+   std::map< std::array<int, 2*DIM-1>, int >& faces,
+   tbox::Array<int>& face_next,
+   tbox::Array<int>& face_prev,
+   const Box<DIM>& box,
+   const int entry)
+{
+   const std::array<int, 2*DIM-1> face = getFace(box, entry % DIM);
+   const auto first = faces.find(face);
+   face_prev[entry] = -1;
+   if (first == faces.end()) {
+      face_next[entry] = -1;
+      faces[face] = entry;
+   } else {
+      face_next[entry] = first->second;
+      face_prev[first->second] = entry;
+      first->second = entry;
+   }
+}
+
+template<int DIM> void BoxList<DIM>::eraseFace(
+   std::map< std::array<int, 2*DIM-1>, int >& faces,
+   tbox::Array<int>& face_next,
+   tbox::Array<int>& face_prev,
+   const Box<DIM>& box,
+   const int entry)
+{
+   const int next_entry = face_next[entry];
+   const int prev_entry = face_prev[entry];
+   if (next_entry >= 0) face_prev[next_entry] = prev_entry;
+   if (prev_entry >= 0) {
+      face_next[prev_entry] = next_entry;
+   } else if (next_entry >= 0) {
+      faces[getFace(box, entry % DIM)] = next_entry;
+   } else {
+      faces.erase(getFace(box, entry % DIM));
    }
 }
 

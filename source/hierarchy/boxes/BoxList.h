@@ -16,6 +16,9 @@
 #include "tbox/Array.h"
 #include "tbox/List.h"
 #include "tbox/PIO.h"
+
+#include <array>
+#include <map>
 #ifndef included_iostream
 #define included_iostream
 #include <iostream>
@@ -241,6 +244,38 @@ private:
     * coalesceBoxes().
     */
    void coalesceBoxesBySearch();
+
+   /**
+    * Set overlapping[ib] to true if boxes[ib] overlaps another box in
+    * boxes, and to false otherwise.
+    */
+   static void findOverlappingBoxes(const tbox::Array< Box<DIM> >& boxes,
+                                    tbox::Array<bool>& overlapping);
+
+   /**
+    * The face of a box in direction dir is dir followed by the bounds of
+    * the box in the other directions.  Two boxes may be coalesced along
+    * dir only if they have the same face in direction dir.
+    */
+   static std::array<int, 2*DIM-1> getFace(const Box<DIM>& box,
+                                           const int dir);
+
+   /**
+    * Add entry ib*DIM+dir, for box ib in direction dir, to the linked
+    * list of entries with the same face, or remove it.  faces maps each
+    * face to the first entry of its list.  box gives the face, which for
+    * eraseFace() is the face the entry was added with.
+    */
+   static void insertFace(std::map< std::array<int, 2*DIM-1>, int >& faces,
+                          tbox::Array<int>& face_next,
+                          tbox::Array<int>& face_prev,
+                          const Box<DIM>& box,
+                          const int entry);
+   static void eraseFace(std::map< std::array<int, 2*DIM-1>, int >& faces,
+                         tbox::Array<int>& face_next,
+                         tbox::Array<int>& face_prev,
+                         const Box<DIM>& box,
+                         const int entry);
 
 };
 
