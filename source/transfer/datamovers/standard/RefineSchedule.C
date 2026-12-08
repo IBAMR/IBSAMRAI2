@@ -1645,7 +1645,38 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
    hier::IntVector<DIM> dst_growth(max_gcw);
 
+   /*
+    * Find the local source patches that overlap the remote destination
+    * patches with one query per local source box, not one per remote
+    * destination patch.  The transactions are added in the same order.
+    * A destination level outside the hierarchy, such as a temporary
+    * coarse level, is still queried patch by patch, which avoids building
+    * its BoxTree.
+    */
+   const bool find_remote_overlaps = dst_level->inHierarchy();
+   std::vector< std::pair<int,int> > remote_overlaps;
+   if (find_remote_overlaps) {
+      remote_overlaps =
+	 src_level->findRemotePatchOverlaps(*dst_level, dst_growth);
+   }
+   std::size_t next_overlap = 0;
+
    for (int dp = 0; dp < dst_npatches; dp++) {
+
+      if (find_remote_overlaps && !dst_mapping.isMappingLocal(dp)) {
+	 while (next_overlap < remote_overlaps.size() &&
+		remote_overlaps[next_overlap].first == dp) {
+	    const int sp = remote_overlaps[next_overlap].second;
+	    constructScheduleTransactions(fine_priority_schedule,
+					  coarse_priority_schedule,
+					  fill_boxes[dp].getBoxList(),
+					  dst_level, dp,
+					  src_level, sp,
+					  use_time_interpolation);
+	    ++next_overlap;
+	 }
+	 continue;
+      }
 
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
