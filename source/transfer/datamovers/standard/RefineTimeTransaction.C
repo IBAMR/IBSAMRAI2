@@ -14,6 +14,8 @@
 
 #include "RefineTimeTransaction.h"
 
+#include "BoxGeometryFillPattern.h"
+
 #include "IntVector.h"
 #include "Patch.h"
 #include "PatchData.h"
@@ -201,12 +203,21 @@ template<int DIM> void RefineTimeTransaction<DIM>::copyLocalData()
    const tbox::Pointer< hier::Patch<DIM> >& patch = d_src_level->getPatch(d_src_patch);
 
    /*
-    * If there is no offset between the source and destination, then 
-    * time interpolate directly to the destination patchdata.  Otherwise,
-    * time interpolate into a temporary patchdata and copy the result
-    * to the destination patchdata.
+    * If there is no offset between the source and destination, and the
+    * overlap is that of the box geometries, then time interpolate directly
+    * to the destination patchdata.  Otherwise, time interpolate into a
+    * temporary patchdata and copy the overlap to the destination
+    * patchdata, since another fill pattern may leave out part of the box.
+    * LocallyActiveDataRefineAlgorithm sets no fill pattern, and its
+    * overlaps are those of the box geometries.
     */
-   if (d_overlap->getSourceOffset() == hier::IntVector<DIM>(0)) {
+   const tbox::Pointer< VariableFillPattern<DIM> >& fill_pattern =
+      s_refine_items[d_refine_item_id]->d_var_fill_pattern;
+   const bool overlap_is_box_geometry_overlap = fill_pattern.isNull() ||
+      (dynamic_cast<const BoxGeometryFillPattern<DIM>*>(
+          fill_pattern.getPointer()) != NULL);
+   if ((d_overlap->getSourceOffset() == hier::IntVector<DIM>(0)) &&
+       overlap_is_box_geometry_overlap) {
 
       timeInterpolate(
          d_dst_level->getPatch(d_dst_patch)->
