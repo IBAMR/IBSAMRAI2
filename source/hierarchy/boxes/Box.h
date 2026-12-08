@@ -144,14 +144,14 @@ public:
    /**
     * Calculate the number of indices represented by the box.  If the box
     * is empty, then the number of index points within the box is zero.
-    * Stop with an error if the number does not fit in an int; size64()
-    * returns it for any box.
+    * Stop with an error if the number does not fit in an int; use size64()
+    * for such boxes.
     */
    int size() const;
 
    /**
     * Return the number of indices represented by the box as a 64-bit
-    * integer, which holds it for boxes with fewer than 2^63 indices.
+    * integer.
     */
    std::int64_t size64() const;
 

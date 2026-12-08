@@ -500,7 +500,7 @@ template<int DIM> bool BoxList<DIM>::boxesIntersect() const
          Box<DIM> whatAboutMe = test_boxes.getFirstItem();
          test_boxes.removeFirstItem();
   
-         if ( !(tryMe * whatAboutMe).empty() ) {
+         if (tryMe.intersects(whatAboutMe)) {
             intersections = true;
          }
       }

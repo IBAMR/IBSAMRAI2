@@ -154,9 +154,9 @@ private:
    void operator=(const Schedule&);	// not implemented
 
    /*
-    * The send and receive sets and message streams of each processor this
-    * one exchanges data with, by processor number.  Every communication
-    * phase visits the processors in increasing processor number.
+    * Send and receive sets and message streams for each processor that
+    * this processor exchanges data with, keyed by processor number.  Every
+    * communication phase visits them in increasing processor number.
     */
    struct ProcessorMessages {
       List< Pointer< Transaction > > d_send_set;

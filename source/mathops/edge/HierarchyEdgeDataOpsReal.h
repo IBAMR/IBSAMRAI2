@@ -436,11 +436,9 @@ private:
 
    PatchEdgeDataOpsReal<DIM,TYPE> d_patch_ops;
 
-   /*!
-    * Build d_nonoverlapping_edge_boxes if resetLevels() cleared it.
-    *
-    * Only numberOfEntries() reads the lists, so resetLevels() only clears
-    * them.
+   /*
+    * Build d_nonoverlapping_edge_boxes if resetLevels() cleared it.  Only
+    * numberOfEntries() reads it.
     */
    void maybeResetOverlappingBoxLists() const;
 };

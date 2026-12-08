@@ -213,12 +213,11 @@ void Schedule::calculateSendSizes()
 * Estimate the number of bytes to be received from each processor.  If	*
 * we cannot estimate the bytes from available local information, then	*
 * receive the number of bytes from that processor.  We need to be	*
-* careful here since a global communication may not work, since not	*
-* all processors may need size information,				*
-* so not all processors may enter the global exchange.  Since each	*
-* processor will usually communicate with a small number of other	*
-* processors, local communication is also probably more efficient	*
-* than a global synchronization.					*
+* careful here since a global communication may not work, since not all	*
+* processors may need size information, so not all processors may enter	*
+* the global exchange.  Since each processor will usually communicate	*
+* with a small number of other processors, local communication is also	*
+* probably more efficient than a global synchronization.		*
 *									*
 * The general outline of the algorithm is as follows:			*
 *									*
@@ -462,7 +461,8 @@ void Schedule::printClassData(std::ostream& stream) const
    stream << "Schedule::printClassData()" << std::endl;
    stream << "-------------------------------" << std::endl;
 
-   stream << "Number of processors with messages: " << d_messages.size() << std::endl;
+   stream << "Number of processors with messages: " << d_messages.size()
+          << std::endl;
 
    for (const auto& proc : d_messages) {
       const int s = proc.first;
