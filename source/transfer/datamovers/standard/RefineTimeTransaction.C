@@ -204,9 +204,19 @@ template<int DIM> void RefineTimeTransaction<DIM>::copyLocalData()
     * If there is no offset between the source and destination, then 
     * time interpolate directly to the destination patchdata.  Otherwise,
     * time interpolate into a temporary patchdata and copy the result
-    * to the destination patchdata.
+    * to the destination patchdata.  Also do the latter when the overlap
+    * leaves out data on patch borders that the source patch does not own.
+    * Items of locally active refine algorithms have no fill pattern.
     */
-   if (d_overlap->getSourceOffset() == hier::IntVector<DIM>(0)) {
+   const typename RefineClasses<DIM>::Data* item =
+      s_refine_items[d_refine_item_id];
+   const bool overlap_may_omit_border_data =
+      !item->d_var_fill_pattern.isNull() &&
+      item->d_var_fill_pattern->restrictOverlapsToOwnedData() &&
+      d_dst_level->getPatchDescriptor()->
+         getPatchDataFactory(item->d_scratch)->dataLivesOnPatchBorder();
+   if (d_overlap->getSourceOffset() == hier::IntVector<DIM>(0) &&
+       !overlap_may_omit_border_data) {
 
       timeInterpolate(
          d_dst_level->getPatch(d_dst_patch)->
