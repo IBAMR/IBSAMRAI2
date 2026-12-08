@@ -163,8 +163,7 @@ template<int DIM> void BoxTree<DIM>::privateFindOverlapIndices(
    for (int& t : found) {
       t = d_triples[t].idx;
    }
-   std::sort(found.begin(), found.end());
-   found.erase(std::unique(found.begin(), found.end()), found.end());
+   sortDistinct(found);
 
    indices.setNull();
    indices.resizeArray(static_cast<int>(found.size()));
@@ -189,7 +188,7 @@ template<int DIM> void BoxTree<DIM>::findOverlapBoxes(
    std::vector<int> found = findIndices(box);
 
    // Sorting the indices puts the boxes in query order.
-   std::sort(found.begin(), found.end());
+   sortDistinct(found);
    for (int t : found) {
       overlap_boxes.appendItem(d_triples[t].box);
    }
@@ -556,6 +555,51 @@ template<int DIM> void BoxTree<DIM>::appendIndices(
          appendIndices(box, c, indices);
       }
    }
+}
+
+/*
+ *************************************************************************
+ *
+ * Sort query results.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> void BoxTree<DIM>::sortDistinct(
+   std::vector<int>& values)
+{
+   /*
+    * When there are many values close together, sort them by counting:
+    * set a flag for each value in the range from the smallest value to the
+    * largest, and read back the values whose flags are set, in order.  This
+    * takes time proportional to the number of values and the size of the
+    * range, rather than n log n.  Otherwise, use std::sort() and
+    * std::unique().
+    */
+   constexpr int min_values_to_count = 32;
+   constexpr int max_range_per_value = 16;
+   if (static_cast<int>(values.size()) >= min_values_to_count) {
+      const auto extremes = std::minmax_element(values.begin(), values.end());
+      const int lowest = *extremes.first;
+      const std::int64_t range =
+         static_cast<std::int64_t>(*extremes.second) - lowest + 1;
+      if (range <= static_cast<std::int64_t>(max_range_per_value) *
+                      static_cast<std::int64_t>(values.size())) {
+         std::vector<char> flags(range, 0);
+         for (int v : values) {
+            flags[v - lowest] = 1;
+         }
+         values.clear();
+         for (int f = 0; f < range; ++f) {
+            if (flags[f]) {
+               values.push_back(lowest + f);
+            }
+         }
+         return;
+      }
+   }
+   std::sort(values.begin(), values.end());
+   values.erase(std::unique(values.begin(), values.end()), values.end());
 }
 
 }

@@ -279,6 +279,11 @@ private:
    static std::int64_t center(const Box<DIM>& box, int d);
 
    /*!
+    * Sort values and remove repeated values.
+    */
+   static void sortDistinct(std::vector<int>& values);
+
+   /*!
     * A leaf has at most this many boxes.
     */
    static const int s_max_leaf_boxes = 4;
