@@ -24,6 +24,27 @@ template<int DIM>  BoxGeometry<DIM>::~BoxGeometry()
 {
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Base version: stop with an error.                                     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< BoxOverlap<DIM> >
+BoxGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< BoxOverlap<DIM> >& overlap,
+   const BoxList<DIM>& boxes) const
+{
+   NULL_USE(overlap);
+   NULL_USE(boxes);
+   TBOX_ERROR("BoxGeometry<DIM>::removeOverlapOnBoxes():  not implemented "
+              << "by this geometry; the subclass must override it."
+              << std::endl);
+   return(tbox::Pointer< BoxOverlap<DIM> >(NULL));
+}
+
 }
 }
 #endif
