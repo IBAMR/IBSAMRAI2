@@ -73,6 +73,22 @@ public:
       const bool retry) const;
  
    /*!
+    * @brief Set the owned border data to an empty array, since each
+    * outernode box has its own copy of the data on its border.
+    */
+   virtual void computeOwnedBorderData(
+      tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+      const hier::BoxList<DIM>& src_cells) const;
+
+   /*!
+    * @brief Return the given overlap, since no box owns outernode data.
+    */
+   virtual tbox::Pointer< hier::BoxOverlap<DIM> > restrictOverlapToOwnedData(
+      const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+      const hier::Box<DIM>& src_box,
+      const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const;
+
+   /*!
     * @brief Return the box for this outernode box geometry object.
     */
    const hier::Box<DIM>& getBox() const;

@@ -354,6 +354,41 @@ hier::Box<DIM> OuteredgeGeometry<DIM>::toOuteredgeBox(
    return(oedge_box);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Outeredge data: no owned border data.                                 *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+OuteredgeGeometry<DIM>::computeOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::BoxList<DIM>& src_cells) const
+{
+   NULL_USE(src_cells);
+   owned_border_data.resizeArray(0);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Outeredge data: the overlap is unchanged.                             *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+OuteredgeGeometry<DIM>::restrictOverlapToOwnedData(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::Box<DIM>& src_box,
+   const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const
+{
+   NULL_USE(src_box);
+   NULL_USE(owned_border_data);
+   return(overlap);
+}
 
 }
 }

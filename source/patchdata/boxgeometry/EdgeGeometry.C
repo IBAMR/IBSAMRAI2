@@ -188,6 +188,86 @@ tbox::Pointer< hier::BoxOverlap<DIM> > EdgeGeometry<DIM>::doOverlap(
    return(tbox::Pointer< hier::BoxOverlap<DIM> >(overlap));
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Border data owned by each source cell.  An edge in direction d is     *
+* touched by the cell with the same index and by the cells below it in  *
+* any combination of the other directions.                              *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+EdgeGeometry<DIM>::computeOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::BoxList<DIM>& src_cells) const
+{
+   hier::BoxList<DIM> boxes(src_cells);
+   boxes.coalesceBoxes();
+
+   const int num_boxes_per_axis =
+      static_cast<int>(getEdgeBorderOffsets(0).size()) - 1;
+   owned_border_data.resizeArray(DIM * num_boxes_per_axis);
+   for (int d = 0; d < DIM; d++) {
+      const std::vector< hier::IntVector<DIM> > offsets =
+         getEdgeBorderOffsets(d);
+      hier::BoxGeometry<DIM>::computeOwnedBorderBoxes(
+         owned_border_data, d * num_boxes_per_axis, boxes, offsets);
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Restrict an edge overlap to owned data.                               *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+EdgeGeometry<DIM>::restrictOverlapToOwnedData(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::Box<DIM>& src_box,
+   const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const
+{
+   const EdgeOverlap<DIM>* t_overlap =
+      dynamic_cast<const EdgeOverlap<DIM>*>(overlap.getPointer());
+   const int num_boxes_per_axis =
+      static_cast<int>(getEdgeBorderOffsets(0).size()) - 1;
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(t_overlap != NULL);
+   TBOX_ASSERT(owned_border_data.getSize() == DIM * num_boxes_per_axis);
+#endif
+
+   hier::BoxList<DIM> dst_boxes[DIM];
+   for (int d = 0; d < DIM; d++) {
+      const std::vector< hier::IntVector<DIM> > offsets =
+         getEdgeBorderOffsets(d);
+      hier::BoxGeometry<DIM>::intersectOverlapBoxes(
+         dst_boxes[d], t_overlap->getDestinationBoxList(d), src_box,
+         owned_border_data, d * num_boxes_per_axis, offsets);
+   }
+
+   return(new EdgeOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Border offsets of the edges in one direction.                         *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> std::vector< hier::IntVector<DIM> >
+EdgeGeometry<DIM>::getEdgeBorderOffsets(const int axis)
+{
+   hier::IntVector<DIM> directions(1);
+   directions(axis) = 0;
+   return(hier::BoxGeometry<DIM>::getBorderOffsets(directions));
+}
+
 }
 }
 #endif
