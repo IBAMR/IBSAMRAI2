@@ -102,7 +102,8 @@ void MessageStream::printClassData(std::ostream& os) const
    os << "Maximum buffer size = " << d_buffer.size() << std::endl;
    os << "Current buffer size = " << d_current_size << std::endl;
    os << "Current buffer index = " << d_buffer_index << std::endl;
-   os << "Pointer to buffer data = " << d_buffer.getPointer() << std::endl;
+   const void* data = (d_buffer.size() > 0) ? d_buffer.getPointer() : nullptr;
+   os << "Pointer to buffer data = " << data << std::endl;
    os << "Using XDR translation = " << (d_use_xdr ? "true" : "false") << std::endl;
 }
 
@@ -120,7 +121,7 @@ void MessageStream::printClassData(std::ostream& os) const
 
 void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
 {
-   void *ptr = d_buffer.getPointer(d_buffer_index);
+   void *ptr = static_cast<char *>(getBufferStart()) + d_buffer_index;
    d_buffer_index += bytes;
    if (d_buffer_index > d_current_size) {
       d_current_size = d_buffer_index;
@@ -146,7 +147,7 @@ void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
    if (d_use_xdr) {							\
       d_xdr_manager.pack(m_data, m_size);				\
-   } else {								\
+   } else if (m_bytes > 0) {						\
       memcpy(ptr, (void *) m_data, m_bytes);				\
    }                                                                    \
    } while (0)
@@ -155,7 +156,7 @@ void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
    if (d_use_xdr) {							\
       d_xdr_manager.unpack(m_data, m_size);				\
-   } else {								\
+   } else if (m_bytes > 0) {						\
       memcpy((void *) m_data, ptr, m_bytes);				\
    }                                                                    \
    } while (0)
@@ -164,12 +165,16 @@ void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
 
 #define PACK(m_data,m_size,m_bytes) do {				\
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
-   memcpy(ptr, (void *) m_data, m_bytes);                               \
+   if (m_bytes > 0) {                                                   \
+      memcpy(ptr, (void *) m_data, m_bytes);                            \
+   }                                                                    \
    } while (0)
    
 #define UNPACK(m_data,m_size,m_bytes) do {				\
    void *ptr = getPointerAndAdvanceCursor(m_bytes);			\
-   memcpy((void *) m_data, ptr, m_bytes);                               \
+   if (m_bytes > 0) {                                                   \
+      memcpy((void *) m_data, ptr, m_bytes);                            \
+   }                                                                    \
    } while (0)
 
 #endif
