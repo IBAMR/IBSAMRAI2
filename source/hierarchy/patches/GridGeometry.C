@@ -13,6 +13,7 @@
 #include "SAMRAI_config.h"
 
 #include <stdlib.h>
+#include <utility>
 
 
 #include "GridGeometry.h"
@@ -71,14 +72,13 @@ template<int DIM>  GridGeometry<DIM>::~GridGeometry()
 *                                                                       *
 * Compute boundary boxes for all patches in patch level.  The domain    *
 * array describes the interior of the level index space.  Note that     *
-* boundaries is assumed to be an array of DIM * #patches Arrays of     *
-* BoundaryBoxes.                                                        *
+* boundaries must contain DIM * #patches Arrays of BoundaryBoxes.       *
 *                                                                       *
 *************************************************************************
 */
 
 template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
-   tbox::Array<hier::BoundaryBox<DIM> > boundaries[],
+   tbox::Array< tbox::Array< BoundaryBox<DIM> > >& boundaries,
    const PatchLevel<DIM>& level,
    const IntVector<DIM>& periodic_shift,
    const IntVector<DIM>& ghost_width,
@@ -87,6 +87,7 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
 {
 #ifdef DEBUG_CHECK_ASSERTIONS
    TBOX_ASSERT(ghost_width >= hier::IntVector<DIM>(0));
+   TBOX_ASSERT(boundaries.getSize() == DIM * level.getNumberOfPatches());
 
    int num_per_dirs = 0;
    for (int i = 0; i < DIM; i++) {
@@ -117,14 +118,6 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
 
          Box<DIM> box(patch->getBox());
 
-         /* 
-          * patch_boundaries is an array of DIM BoxLists.
-          * patch_boundaries[DIM-1] will store boundary boxes of the node type.
-          * If DIM > 1, patch_boundaries[DIM-2] will store boundary boxes of
-          * the edge type, and if DIM > 2, patch_boundaries[DIM-3] will store
-          * boundary boxes of the face type.
-          */
-
          grown_domain_tree.findOverlapIndices(nearby,
                                               Box<DIM>::grow(box, growth));
          BoxList<DIM> nearby_domain_boxes;
@@ -132,11 +125,20 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
             nearby_domain_boxes.appendItem(grown_domain[nearby[i]]);
          }
 
-         getBoundaryBoxesFromDomainList(&boundaries[n], box,
+         /*
+          * patch_boundaries is an array of DIM arrays of boundary boxes.
+          * patch_boundaries[DIM-1] will store boundary boxes of the node type.
+          * If DIM > 1, patch_boundaries[DIM-2] will store boundary boxes of
+          * the edge type, and if DIM > 2, patch_boundaries[DIM-3] will store
+          * boundary boxes of the face type.
+          */
+         tbox::Array< BoundaryBox<DIM> > patch_boundaries[DIM];
+         getBoundaryBoxesFromDomainList(patch_boundaries, box,
                                         nearby_domain_boxes,
                                         ghost_width, periodic_shift);
 
          for (int j = 0; j < DIM; j++) {
+            boundaries[n+j] = std::move(patch_boundaries[j]);
 
 #ifdef DEBUG_CHECK_ASSERTIONS
             for (int k = 0; k < boundaries[n+j].getSize(); k++) {
@@ -388,9 +390,8 @@ template<int DIM>
 void hier::GridGeometry<DIM>::setBoundaryBoxes(
    hier::PatchLevel<DIM>& level)
 {
-   tbox::Array<hier::BoundaryBox<DIM> >* boundaries =
-      new tbox::Array< hier::BoundaryBox<DIM> >[DIM *
-                                                level.getNumberOfPatches()];
+   tbox::Array< tbox::Array< BoundaryBox<DIM> > > boundaries(
+      DIM * level.getNumberOfPatches());
 
    hier::BoxArray<DIM> domain(level.getPhysicalDomain());
    computeBoundaryBoxesOnLevel(
@@ -406,8 +407,6 @@ void hier::GridGeometry<DIM>::setBoundaryBoxes(
 
       patch->getPatchGeometry()->setBoundaryBoxesOnPatch(&boundaries[n]);
    }
-
-   delete[] boundaries;
 }
 
 /*
@@ -602,7 +601,7 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForPatch(
 */
 
 template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
-   tbox::Array< BoundaryBox<DIM> > boundaries[DIM], 
+   tbox::Array< BoundaryBox<DIM> > (&boundaries)[DIM],
    const Box<DIM>& box, 
    const BoxArray<DIM>& domain_boxes, 
    const IntVector<DIM>& ghosts, 
@@ -625,7 +624,7 @@ template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
 */
 
 template<int DIM> void GridGeometry<DIM>::getBoundaryBoxesFromDomainList(
-   tbox::Array< BoundaryBox<DIM> >* boundaries,
+   tbox::Array< BoundaryBox<DIM> > (&boundaries)[DIM],
    const Box<DIM>& box,
    const BoxList<DIM>& domain_list,
    const IntVector<DIM>& ghosts,

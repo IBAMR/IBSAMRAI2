@@ -234,7 +234,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
    bool do_all_patches = true;
    IntVector<DIM> use_periodic_shift(0);
    grid_geometry->computeBoundaryBoxesOnLevel(
-      d_boundary_boxes[0].getPointer(),
+      d_boundary_boxes[0],
       level,
       use_periodic_shift,
       max_ghost_width,
@@ -388,7 +388,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
          bool do_all_patches = true;
          IntVector<DIM> use_periodic_shift(0);
          grid_geometry->computeBoundaryBoxesOnLevel(
-            d_boundary_boxes[i].getPointer(),
+            d_boundary_boxes[i],
             *block_level,
             use_periodic_shift,
             max_ghost_width,

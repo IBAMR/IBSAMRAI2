@@ -286,7 +286,9 @@ public:
     * coarse-fine boundary, the computation must occur for every patch, so
     * do_all_patches mush be set to true.
     *
-    * @param boundaries output boundary description
+    * @param boundaries output boundary description, of size DIM times the
+    *                   number of patches; entries DIM*p to DIM*p+DIM-1
+    *                   contain the boundary boxes of patch p
     * @param level level on which to generate boundaries
     * @param periodic_shift periodic shift for the level (see getPeriodicShift)
     * @param ghost_width ghost width to compute geometry for
@@ -296,7 +298,7 @@ public:
     *                       even those known to not touch a boundary
     */
    void computeBoundaryBoxesOnLevel(
-      tbox::Array< BoundaryBox<DIM> > boundaries[],
+      tbox::Array< tbox::Array< BoundaryBox<DIM> > >& boundaries,
       const PatchLevel<DIM>& level,
       const IntVector<DIM>& periodic_shift,
       const IntVector<DIM>& ghost_width,
@@ -311,7 +313,7 @@ public:
     * if necessary.
     */
    void getBoundaryBoxes(
-      tbox::Array< BoundaryBox<DIM> > boundaries[DIM],
+      tbox::Array< BoundaryBox<DIM> > (&boundaries)[DIM],
       const Box<DIM>& box,
       const BoxArray<DIM>& domain_boxes,
       const IntVector<DIM>& ghosts,
@@ -323,12 +325,10 @@ private:
     * @brief Same as getBoundaryBoxes(), but domain_list contains the
     * domain boxes already grown by periodic_shift.  It may omit the boxes
     * that do not intersect box grown by max(1, ghosts); the rest must be in
-    * the same order as in the full domain list.  boundaries points to DIM
-    * consecutive arrays, which receive the boundary boxes of codimension 1
-    * to DIM.
+    * the same order as in the full domain list.
     */
    static void getBoundaryBoxesFromDomainList(
-      tbox::Array< BoundaryBox<DIM> >* boundaries,
+      tbox::Array< BoundaryBox<DIM> > (&boundaries)[DIM],
       const Box<DIM>& box,
       const BoxList<DIM>& domain_list,
       const IntVector<DIM>& ghosts,
