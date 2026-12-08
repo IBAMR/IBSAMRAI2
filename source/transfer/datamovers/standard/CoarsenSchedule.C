@@ -119,6 +119,8 @@ template<int DIM>  CoarsenSchedule<DIM>::CoarsenSchedule(
    d_fine_level             = fine_level;
    d_temp_crse_level.setNull();
 
+   d_owned_dst_patch_id = -1;
+
    d_coarsen_patch_strategy = patch_strategy;
 
    d_fill_coarse_data       = fill_coarse_data;
@@ -390,6 +392,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
     * schedule based on chosen generation method.
     */
 
+   d_owned_dst_patch_id = -1;
+
    generateTemporaryLevel();
 
    if (d_fill_coarse_data) {
@@ -419,6 +423,10 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
                  << s_schedule_generation_method << std::endl);
 
    }
+
+   d_owned_dst_patch_id = -1;
+   d_owned_border_data.clear();
+   d_found_owned_border_data.clear();
 
 }
 
@@ -591,6 +599,20 @@ template<int DIM> hier::IntVector<DIM> CoarsenSchedule<DIM>::getMaxGhostsToGrow(
       const int src_id = d_coarsen_items[ici]->d_src;
       gcw.max(pd->getPatchDataFactory(src_id)->getGhostCellWidth());
       gcw.max(d_coarsen_items[ici]->d_gcw_to_coarsen);
+
+      /*
+       * Data on the boundary of a destination ghost box may be owned by
+       * the source cells just outside it (see
+       * constructScheduleTransactions()).
+       */
+      tbox::Pointer< hier::PatchDataFactory<DIM> > dst_pdf =
+         d_crse_level->getPatchDescriptor()->
+            getPatchDataFactory(d_coarsen_items[ici]->d_dst);
+      if (dst_pdf->dataLivesOnPatchBorder() &&
+          (d_coarsen_items[ici]->d_gcw_to_coarsen ==
+           s_constant_zero_intvector)) {
+         gcw.max(dst_pdf->getGhostCellWidth() + s_constant_one_intvector);
+      }
    }
 
    hier::IntVector<DIM> growth(1);
@@ -629,6 +651,12 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
    const int num_equiv_classes =
       d_coarsen_classes->getNumberOfEquivalenceClasses();
+
+   if (d_owned_dst_patch_id != dst_patch_id) {
+      d_owned_dst_patch_id = dst_patch_id;
+      d_owned_border_data.resize(num_equiv_classes);
+      d_found_owned_border_data.assign(num_equiv_classes, false);
+   }
 
    /*
     * Test all potential intersections between source box and fill
@@ -672,6 +700,25 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
          hier::Box<DIM> dst_fill_box(hier::Box<DIM>::grow(dst_box, dst_gcw));
 
+         /*
+          * Copy each datum on a patch border only from the source patch
+          * that owns it (see hier::BoxGeometry).  Data coarsened from
+          * source ghost cells have no owner, so they are not restricted.
+          * Data on the boundary of the destination ghost box may be owned
+          * by the cells just outside it.
+          */
+         const bool take_from_owners = dst_pdf->dataLivesOnPatchBorder() &&
+            (rep_item.d_gcw_to_coarsen == s_constant_zero_intvector);
+         const hier::Box<DIM> owner_region(
+            hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+         tbox::Pointer< hier::BoxGeometry<DIM> > dst_geometry =
+            dst_pdf->getBoxGeometry(dst_box);
+         if (take_from_owners && !d_found_owned_border_data[nc]) {
+            findOwnedBorderData(d_owned_border_data[nc], dst_fill_box,
+                                *dst_geometry, src_level);
+            d_found_owned_border_data[nc] = true;
+         }
+
          hier::Box<DIM> test_mask(dst_fill_box*shifted);
          if ( test_mask.empty() &&
               (dst_gcw == s_constant_zero_intvector) &&
@@ -690,12 +737,10 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
          src_mask += test_mask;
 
-         tbox::Pointer< hier::BoxOverlap<DIM> > overlap = 
-            dst_pdf->getBoxGeometry(dst_box)
-                        ->calculateOverlap(
-                          *src_pdf->getBoxGeometry(src_box),
-                          src_mask,
-                          true, shift);
+         tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
+            dst_geometry->calculateOverlap(*src_pdf->getBoxGeometry(src_box),
+                                           src_mask,
+                                           true, shift);
 
          if (overlap.isNull()) {
 	    TBOX_ERROR("Internal CoarsenSchedule<DIM> error..."
@@ -703,6 +748,11 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                        << "\n src box = " << src_box
                        << "\n dst box = " << dst_box
                        << "\n src mask = " << src_mask << std::endl);
+         }
+
+         if (take_from_owners && !overlap->isOverlapEmpty()) {
+            overlap = dst_geometry->restrictOverlapToOwnedData(
+               overlap, owner_region * shifted, d_owned_border_data[nc]);
          }
 
          if (!overlap->isOverlapEmpty()) {
@@ -732,6 +782,32 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
    }  // iterate over valid shifts of source patch
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Find the border data owned by the source cells near a fill box.       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void CoarsenSchedule<DIM>::findOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::Box<DIM>& dst_fill_box,
+   const hier::BoxGeometry<DIM>& dst_geometry,
+   const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const
+{
+   const hier::Box<DIM> owner_region(
+      hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+   hier::BoxList<DIM> src_cells(owner_region);
+   hier::BoxList<DIM> uncovered_cells(owner_region);
+   src_level->getBoxTree()->removeIntersections(uncovered_cells);
+   if (!uncovered_cells.isEmpty()) {
+      src_cells.removeIntersections(uncovered_cells);
+   }
+
+   dst_geometry.computeOwnedBorderData(owned_border_data, src_cells);
 }
 
 /*
