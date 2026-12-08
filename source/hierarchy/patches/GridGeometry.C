@@ -287,43 +287,25 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
                }
 
                /*
-                * A side touches the boundary if some cell of the layer
-                * beyond it is outside the domain because of this direction:
-                * moved back into the patch's extent in this direction, it is
-                * inside.  The other cells beyond it, such as the ends of a
-                * column along an edge parallel to this direction, are
-                * outside because of other directions.
+                * A side touches the boundary if a cell just beyond it is
+                * outside the domain and its periodic images, while the next
+                * cell toward the patch in this direction is inside them.
                 */
-               bool lower_side = false;
-               bool upper_side = false;
-               for (typename BoxList<DIM>::Iterator bl(physical_list);
-                    bl && !(lower_side && upper_side); bl++) {
-                  for (int side = 0; side < 2; side++) {
-                     const int beyond = (side == 0) ? box.lower(nd) - 1
-                                                    : box.upper(nd) + 1;
-                     if (bl().lower(nd) > beyond || bl().upper(nd) < beyond) {
-                        continue;
-                     }
-                     Box<DIM> moved(bl());
-                     moved.lower(nd) = moved.upper(nd) =
-                        (side == 0) ? box.lower(nd) : box.upper(nd);
-                     BoxList<DIM> inside(moved);
-                     inside.intersectBoxes(image_domain);
-                     if (!inside.isEmpty()) {
-                        (side == 0 ? lower_side : upper_side) = true;
-                     }
+               for (int side = 0; side < 2; side++) {
+                  Box<DIM> beyond(Box<DIM>::grow(box, IntVector<DIM>(1)));
+                  IntVector<DIM> inward(0);
+                  if (side == 0) {
+                     beyond.upper(nd) = box.lower(nd) - 1;
+                     inward(nd) = 1;
+                  } else {
+                     beyond.lower(nd) = box.upper(nd) + 1;
+                     inward(nd) = -1;
                   }
-               }
-
-               if (lower_side) { 
-                  touches_regular_bdry[ip][nd][0] = true;
-               } else {
-                  touches_regular_bdry[ip][nd][0] = false;
-               }
-               if (upper_side) { 
-                  touches_regular_bdry[ip][nd][1] = true;
-               } else {
-                  touches_regular_bdry[ip][nd][1] = false;
+                  BoxList<DIM> moved(physical_list);
+                  moved.intersectBoxes(beyond);
+                  moved.shift(inward);
+                  moved.intersectBoxes(image_domain);
+                  touches_regular_bdry[ip][nd][side] = !moved.isEmpty();
                }
             }
          }
