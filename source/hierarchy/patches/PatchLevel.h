@@ -29,6 +29,8 @@
 #include "tbox/DescribedClass.h"
 #include "tbox/Timer.h"
 
+#include <vector>
+
 
 #ifndef NULL
 #define NULL 0
@@ -471,7 +473,34 @@ public:
     */
    tbox::Pointer< BinaryTree<DIM> > getBinaryTree();   
 
+   /**
+    * Find the periodic images of patches of this level that the level does
+    * not list and that cover some of the given cells.  Append their patch
+    * numbers and shifts to the given vectors, and remove their cells from
+    * the given cells.  The given cells must exclude every cell that the box
+    * tree of the level covers, so that any image covering one of them is
+    * one that the level does not list.  The cells are expected to lie
+    * within one cell of the fill box.
+    *
+    * The level lists a periodic shift of a patch only if the patch touches
+    * the periodic boundary that the shift crosses.  When a patch between
+    * another patch and the boundary is narrower than a ghost cell width, as
+    * on the temporary coarse level of a coarsen schedule, an image that the
+    * level does not list can lie next to or inside a ghost box and own data
+    * there.
+    */
+   void findUnlistedPeriodicImages(std::vector<int>& patch_numbers,
+                                   std::vector< IntVector<DIM> >& shifts,
+                                   BoxList<DIM>& cells,
+                                   const Box<DIM>& fill_box);
+
 private:
+   /*
+    * Return the nonzero periodic shifts that move a box by at most one
+    * period in each periodic direction.
+    */
+   std::vector< IntVector<DIM> > getNearbyPeriodicShifts() const;
+
 
    /*
     * Set the boundary flags of each patch from the per-side flags that
