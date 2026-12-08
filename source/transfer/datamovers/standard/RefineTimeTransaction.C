@@ -14,6 +14,8 @@
 
 #include "RefineTimeTransaction.h"
 
+#include "BoxGeometryFillPattern.h"
+
 #include "IntVector.h"
 #include "Patch.h"
 #include "PatchData.h"
@@ -201,23 +203,36 @@ template<int DIM> void RefineTimeTransaction<DIM>::copyLocalData()
    const tbox::Pointer< hier::Patch<DIM> >& patch = d_src_level->getPatch(d_src_patch);
 
    /*
-    * If there is no offset between the source and destination, then 
-    * time interpolate directly to the destination patchdata.  Otherwise,
-    * time interpolate into a temporary patchdata and copy the result
-    * to the destination patchdata.  Also do the latter for every item whose
-    * overlaps may leave out data on patch borders that the source patch
-    * does not own, whether or not this overlap leaves out any.  Items of
-    * locally active refine algorithms have no fill pattern.
+    * If there is no offset between the source and destination, and the
+    * overlap is that of the box geometries, then time interpolate directly
+    * to the destination patchdata.  Otherwise, time interpolate into a
+    * temporary patchdata and copy the overlap to the destination
+    * patchdata, since another fill pattern may leave out part of the box.
+    * The type test is exact, because a class derived from
+    * BoxGeometryFillPattern may narrow the overlap.  Also take the
+    * temporary for every item whose overlaps may leave out data on patch
+    * borders that the source patch does not own, whether or not this
+    * overlap leaves out any.
+    * LocallyActiveDataRefineAlgorithm sets no fill pattern, and its
+    * overlaps are those of the box geometries.  A schedule that fills a
+    * temporary coarse level also computes its overlaps with the box
+    * geometries, but its items with other fill patterns still take the
+    * temporary.  Data on patch borders needs it there, since such a
+    * schedule also takes those data only from the patches that own them.
     */
    const typename RefineClasses<DIM>::Data* item =
       s_refine_items[d_refine_item_id];
+   const tbox::Pointer< VariableFillPattern<DIM> >& fill_pattern =
+      item->d_var_fill_pattern;
+   const bool overlap_is_box_geometry_overlap = fill_pattern.isNull() ||
+      (typeid(*fill_pattern) == typeid(BoxGeometryFillPattern<DIM>));
    const bool overlap_may_omit_border_data =
-      !item->d_var_fill_pattern.isNull() &&
-      item->d_var_fill_pattern->restrictOverlapsToOwnedData() &&
+      !fill_pattern.isNull() &&
+      fill_pattern->restrictOverlapsToOwnedData() &&
       d_dst_level->getPatchDescriptor()->
          getPatchDataFactory(item->d_scratch)->dataLivesOnPatchBorder();
-   if (d_overlap->getSourceOffset() == hier::IntVector<DIM>(0) &&
-       !overlap_may_omit_border_data) {
+   if ((d_overlap->getSourceOffset() == hier::IntVector<DIM>(0)) &&
+       overlap_is_box_geometry_overlap && !overlap_may_omit_border_data) {
 
       timeInterpolate(
          d_dst_level->getPatch(d_dst_patch)->
