@@ -749,6 +749,32 @@ private:
    void checkOverlappingPatches(
       const tbox::Pointer<hier::PatchLevel<DIM> > &level);
 
+   /*
+    * Stop if boundary fills would leave a ghost cell outside the domain
+    * unset, or overwrite a cell of the domain, with each domain box taken
+    * as a patch with the given ghost cell width.
+    */
+   void checkDomainBoundaryFills(
+      const hier::GridGeometry<DIM>& grid_geometry,
+      const hier::BoxArray<DIM>& domain,
+      const hier::IntVector<DIM>& ghosts) const;
+
+   /*
+    * Stop if a patch of the level that touches no regular boundary, and so
+    * gets no boundary boxes, has a ghost cell outside the domain.
+    */
+   void checkPatchesWithoutBoundaryBoxes(
+      const tbox::Pointer< hier::PatchLevel<DIM> >& level,
+      const hier::IntVector<DIM>& ghosts) const;
+
+   /*
+    * Return the cells of the ghost box of box that lie outside the boxes
+    * of tree.
+    */
+   static hier::BoxList<DIM> cellsOutsideDomain(
+      const hier::Box<DIM>& box,
+      const hier::IntVector<DIM>& ghosts,
+      const hier::BoxTree<DIM>& tree);
 
    /*
     * Temporary method to sort box, used in performance comparison
