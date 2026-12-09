@@ -355,6 +355,16 @@ private:
    void getFromInput(tbox::Pointer<tbox::Database> db);
 
    /*
+    * Return true if the union of boxes is a single box, which must then be
+    * bounding_box, the bounding box of boxes; otherwise, return false.
+    * Return false if bounding_box is empty.  Cell counts are 64-bit, so the
+    * boxes together must have fewer than 2^63 cells.
+    */
+   static bool boxUnionIsSingleBox(
+      const hier::BoxList<DIM>& boxes,
+      const hier::Box<DIM>& bounding_box);
+
+   /*
     * Chop single box using uniform workload estimate.
     */
    void chopUniformSingleBox(
@@ -457,7 +467,7 @@ private:
     * Performance timers.
     */
    tbox::Pointer<tbox::Timer> t_load_balance_boxes;
-   tbox::Pointer<tbox::Timer> t_load_balance_boxes_remove_intersection;
+   tbox::Pointer<tbox::Timer> t_load_balance_boxes_single_box_check;
    tbox::Pointer<tbox::Timer> t_bin_pack_boxes;
    tbox::Pointer<tbox::Timer> t_bin_pack_boxes_sort;
    tbox::Pointer<tbox::Timer> t_bin_pack_boxes_pack;

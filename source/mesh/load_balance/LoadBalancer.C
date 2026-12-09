@@ -14,6 +14,7 @@
 
 #include "BoxUtilities.h"
 #include "BoxComm.h"
+#include "BoxTree.h"
 #include "PatchDescriptor.h"
 #include "VariableDatabase.h"
 #include "BalanceUtilities.h"
@@ -30,6 +31,7 @@
 #include "RefineSchedule.h"
 
 #include <cmath>
+#include <cstdint>
 #include <stdlib.h>
 #include <fstream>
 
@@ -76,8 +78,8 @@ template<int DIM>  LoadBalancer<DIM>::LoadBalancer(
 
    t_load_balance_boxes = tbox::TimerManager::getManager() ->
       getTimer("mesh::LoadBalancer::loadBalanceBoxes()");
-   t_load_balance_boxes_remove_intersection = tbox::TimerManager::getManager() ->
-      getTimer("mesh::LoadBalancer::loadBalanceBoxes()_remove_intersection");
+   t_load_balance_boxes_single_box_check = tbox::TimerManager::getManager() ->
+      getTimer("mesh::LoadBalancer::loadBalanceBoxes()_single_box_check");
    t_bin_pack_boxes = tbox::TimerManager::getManager() ->
       getTimer("mesh::LoadBalancer::binPackBoxes()");
    t_bin_pack_boxes_sort = tbox::TimerManager::getManager() ->
@@ -115,8 +117,8 @@ template<int DIM>  LoadBalancer<DIM>::LoadBalancer(
 
    t_load_balance_boxes = tbox::TimerManager::getManager() ->
       getTimer("mesh::LoadBalancer::loadBalanceBoxes()");
-   t_load_balance_boxes_remove_intersection = tbox::TimerManager::getManager() ->
-      getTimer("mesh::LoadBalancer::loadBalanceBoxes()_remove_intersection");
+   t_load_balance_boxes_single_box_check = tbox::TimerManager::getManager() ->
+      getTimer("mesh::LoadBalancer::loadBalanceBoxes()_single_box_check");
    t_bin_pack_boxes = tbox::TimerManager::getManager() ->
       getTimer("mesh::LoadBalancer::binPackBoxes()");
    t_bin_pack_boxes_sort = tbox::TimerManager::getManager() ->
@@ -404,12 +406,11 @@ template<int DIM> void LoadBalancer<DIM>::loadBalanceBoxes(
 
       if ( !d_ignore_level_box_union_is_single_box ) {
          hier::Box<DIM> bbox = in_boxes.getBoundingBox();
-         hier::BoxList<DIM> difference(bbox);
-         t_load_balance_boxes_remove_intersection->start();
-         difference.removeIntersections(in_boxes);
-         t_load_balance_boxes_remove_intersection->stop();
+         t_load_balance_boxes_single_box_check->start();
+         const bool single_box = boxUnionIsSingleBox(in_boxes, bbox);
+         t_load_balance_boxes_single_box_check->stop();
 
-         if (difference.isEmpty()) {
+         if (single_box) {
 
             t_chop_boxes->start();
             chopUniformSingleBox(out_boxes,
@@ -503,6 +504,86 @@ template<int DIM> void LoadBalancer<DIM>::loadBalanceBoxes(
                 getBinPackMethod(level_number)); 
 
    t_load_balance_boxes->stop();
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Test the single-box condition of loadBalanceBoxes().                  *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool LoadBalancer<DIM>::boxUnionIsSingleBox(
+   const hier::BoxList<DIM>& boxes,
+   const hier::Box<DIM>& bounding_box)
+{
+   /*
+    * The boxes lie inside bounding_box, so their union is bounding_box
+    * exactly when it has as many cells.  Each box adds the cells that no
+    * earlier box covers; a box tree finds the earlier boxes that overlap it.
+    */
+   if (bounding_box.empty()) {
+      return(false);
+   }
+
+   /*
+    * The union has at most as many cells as the boxes together, so the
+    * boxes cannot fill the bounding box if they have fewer cells than it.
+    */
+   const std::int64_t bounding_box_size = bounding_box.size64();
+   std::int64_t total_size = 0;
+   hier::BoxList<DIM> nonempty_boxes;
+   for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+      if (!b().empty()) {
+         total_size += b().size64();
+         nonempty_boxes.appendItem(b());
+      }
+   }
+   if (total_size < bounding_box_size) {
+      return(false);
+   }
+
+   const hier::BoxArray<DIM> box_array(nonempty_boxes);
+   const hier::BoxTree<DIM> box_tree(box_array);
+
+   std::int64_t union_size = 0;
+   tbox::Array<int> overlaps;
+   for (int i = 0; i < box_array.getNumberOfBoxes(); i++) {
+      const hier::Box<DIM>& box = box_array[i];
+      box_tree.findOverlapIndices(overlaps, box);
+
+      /*
+       * The overlap indices may come in any order.  Only boxes before
+       * this one count.
+       */
+      bool overlaps_earlier_box = false;
+      for (int k = 0; k < overlaps.getSize(); k++) {
+         if (overlaps[k] < i) {
+            overlaps_earlier_box = true;
+            break;
+         }
+      }
+      if (!overlaps_earlier_box) {
+         union_size += box.size64();
+         continue;
+      }
+
+      hier::BoxList<DIM> uncovered(box);
+      for (int k = 0; k < overlaps.getSize(); k++) {
+         if (overlaps[k] < i) {
+            uncovered.removeIntersections(box_array[overlaps[k]]);
+            if (uncovered.isEmpty()) {
+               break;
+            }
+         }
+      }
+      for (typename hier::BoxList<DIM>::Iterator u(uncovered); u; u++) {
+         union_size += u().size64();
+      }
+   }
+
+   return(union_size == bounding_box_size);
 }
 
 /*
