@@ -1694,20 +1694,9 @@ void MultiblockGriddingAlgorithm<DIM>::findRefinementBoxes(
        */
 
       hier::BoxList<DIM> level_domain(level->getPhysicalDomain());
-      for (int i = 0; i < DIM; i++) {
-         int extend = extend_ghosts(i)
-                      / d_ratio_to_coarser[fine_level_number](i);
-         int modulo = extend_ghosts(i)
-                      % d_ratio_to_coarser[fine_level_number](i);
-         if (modulo) {
-            extend++;
-         }
-         if ( !((extend_ghosts(i)
-                - extend * d_ratio_to_coarser[fine_level_number](i)) == 0) ) {
-            extend++;
-         }
-         extend_ghosts(i) = extend;
-      }
+      extend_ghosts = hier::IntVector<DIM>::ceilingDivide(
+         extend_ghosts,
+         d_ratio_to_coarser[fine_level_number]);
 
       (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
                                  box_list,

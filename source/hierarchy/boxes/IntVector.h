@@ -246,6 +246,13 @@ public:
                               const IntVector<DIM>& b);
 
    /**
+    * Return the quotient of numerator and denominator in each direction,
+    * rounded up.  Each component of denominator must be positive.
+    */
+   static IntVector<DIM> ceilingDivide(const IntVector<DIM>& numerator,
+                                       const IntVector<DIM>& denominator);
+
+   /**
     * Return the product of the entries in the integer vector.
     */
    int getProduct() const;

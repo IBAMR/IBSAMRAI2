@@ -1877,15 +1877,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::extendTagsToBoundary(
     * Make sure coarsened version of level will accomodate the ghost cell
     * needs of the variables.
     */
-   for (int i = 0; i < DIM; i++) {
-     int extend = extend_ghosts(i)
-       / d_ratio_to_coarser[fine_level_number](i);
-     if ( !((extend_ghosts(i)
-             - extend * d_ratio_to_coarser[fine_level_number](i)) == 0) ) {
-       extend++;
-     }
-     extend_ghosts(i) = extend;
-   }
+   extend_ghosts = hier::IntVector<DIM>::ceilingDivide(
+      extend_ghosts,
+      d_ratio_to_coarser[fine_level_number]);
 
    /*
     * If any tags are set that are within "extend_ghosts" cells from the
@@ -2089,15 +2083,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
 
       t_extend_to_domain_boundary->start();
       hier::BoxList<DIM> level_domain(level->getPhysicalDomain());
-      for (int i = 0; i < DIM; i++) {
-         int extend = extend_ghosts(i)
-            / d_ratio_to_coarser[fine_level_number](i);
-         if ( !((extend_ghosts(i)
-                 - extend * d_ratio_to_coarser[fine_level_number](i)) == 0) ) {
-            extend++;
-         }
-         extend_ghosts(i) = extend;
-      }
+      extend_ghosts = hier::IntVector<DIM>::ceilingDivide(
+         extend_ghosts,
+         d_ratio_to_coarser[fine_level_number]);
 
       (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
          box_list,
