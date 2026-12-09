@@ -1350,7 +1350,7 @@ void MultiblockGriddingAlgorithm<DIM>::makeFinerLevel(
                   physical_domain,
                   ratio_to_level_zero,
                   smallest_patch,
-                  getLargestPatchSize(fine_level_number),
+                  largest_patch,
                   patch_cut_factor, extend_ghosts);
 
             }
@@ -1687,10 +1687,10 @@ void MultiblockGriddingAlgorithm<DIM>::findRefinementBoxes(
        * which may introduce overlaps.
        *
        * If overlaps are to be avoided, at the possible expense of constructing
-       * boxes smaller than the minimum patch size, set the
-       * "grow_after_nesting" argument to false in input.  By default, this
-       * argument is true.  If set false, the boxes will not be grown within
-       * the nesting domain and no overlaps will be introduced.
+       * boxes smaller than the minimum patch size, set
+       * "allow_patches_smaller_than_minimum_size_to_prevent_overlaps" to true
+       * in input.  Then the boxes are grown only in periodic directions.
+       * Extension to the boundary can still make boxes overlap.
        */
 
       hier::BoxList<DIM> level_domain(level->getPhysicalDomain());
@@ -1729,6 +1729,14 @@ void MultiblockGriddingAlgorithm<DIM>::findRefinementBoxes(
       }
 
       /*
+       * Growth can leave a box closer to the boundary than the ghost width.
+       */
+      (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
+         box_list,
+         level_domain,
+         extend_ghosts);
+
+      /*
        * Refine boxes to index space of next finer level and load balance.
        */
 
@@ -1754,7 +1762,7 @@ void MultiblockGriddingAlgorithm<DIM>::findRefinementBoxes(
          box_list, hierarchy, fine_level_number, physical_domain,
          ratio_to_level_zero,
          smallest_patch,
-         getLargestPatchSize(fine_level_number),
+         largest_patch,
          patch_cut_factor, extend_ghosts);
       t_load_balance_boxes->stop();
 
@@ -2243,7 +2251,7 @@ void MultiblockGriddingAlgorithm<DIM>::regridFinerLevel(
                   fine_level_number, physical_domain,
                   ratio_to_level_zero,
                   smallest_patch,
-                  getLargestPatchSize(fine_level_number),
+                  largest_patch,
                   patch_cut_factor, extend_ghosts);
                t_load_balance_boxes->stop();
             }
