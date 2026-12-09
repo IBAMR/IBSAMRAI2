@@ -2121,24 +2121,11 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
             smallest_box_to_refine);
          t_grow_boxes_within_domain->stop();
       } else {
-         hier::IntVector<DIM> periodic_dirs(
+         hier::BoxUtilities<DIM>::growBoxesWithinDomainInPeriodicDirections(
+            box_list,
+            d_proper_nesting_boxes[coarse_level_number],
+            smallest_box_to_refine,
             hierarchy->getGridGeometry()->getPeriodicShift());
-
-         bool need_to_grow = false;
-         hier::IntVector<DIM> min_size(1);
-         for (int i = 0; i < DIM; i++) {
-            if (periodic_dirs(i)) {
-               need_to_grow = true;
-               min_size(i) = smallest_box_to_refine(i);
-            }
-         }
-
-         if (need_to_grow) {
-            hier::BoxUtilities<DIM>::growBoxesWithinDomain(
-               box_list,
-               d_proper_nesting_boxes[coarse_level_number],
-               min_size);
-         }
       }
 
       /*
