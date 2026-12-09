@@ -217,6 +217,18 @@ private:
    void generateTemporaryLevel();
 
    /*!
+    * @brief Return true if each temporary level patch has the periodic
+    * shifts of its fine patch divided by the ratio between the levels.
+    *
+    * Then the periodic images of the temporary level are the coarsened
+    * periodic images of the fine level, and the fine level's box tree can
+    * find the temporary level patches that meet a box.  This returns
+    * false only when the physical domain, or a fine box at a periodic
+    * boundary, is not aligned with the ratio.
+    */
+   bool temporaryLevelShiftsMatchFineLevel() const;
+
+   /*!
     * @brief Set up refine algorithms to transfer coarsened data and to fill 
     * temporary coarse level before coarsening operations, if needed.  
     *
