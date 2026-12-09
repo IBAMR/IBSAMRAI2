@@ -16,25 +16,25 @@ namespace SAMRAI {
 
 
 template<int DIM> inline
-int BinaryTree<DIM>::findParent(int node)
+int BinaryTree<DIM>::findParent(int node) const
 {
    return d_tree[node].parent;
 }
 
 template<int DIM> inline
-int BinaryTree<DIM>::findLeftChild(int node)
+int BinaryTree<DIM>::findLeftChild(int node) const
 {
    return d_tree[node].lft_child;
 }
 
 template<int DIM> inline
-int BinaryTree<DIM>::findRightChild(int node)
+int BinaryTree<DIM>::findRightChild(int node) const
 {
    return d_tree[node].rgt_child;
 }
 
 template<int DIM> inline
-int BinaryTree<DIM>::findRoot()
+int BinaryTree<DIM>::findRoot() const
 {
    return d_root;
 }

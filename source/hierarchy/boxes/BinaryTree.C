@@ -16,6 +16,8 @@
 #include "BoxComm.h"
 #include "tbox/Utilities.h"
 
+#include <algorithm>
+
 #ifdef DEBUG_NO_INLINE
 #include "BinaryTree.I"
 #endif
@@ -35,57 +37,15 @@ namespace SAMRAI {
 
 template<int DIM>  BinaryTree<DIM>::BinaryTree(const ProcessorMapping &mapping, 
                                    const BoxArray<DIM> &boxes)
-: d_mapping(mapping)
+: d_mapping(mapping),
+  d_box_tree(boxes)
 {
    d_root = 0;
 
    int number_of_nodes = tbox::SAMRAI_MPI::getNodes();
-   int number_of_boxes = boxes.getNumberOfBoxes();
    d_myid = tbox::SAMRAI_MPI::getRank();
 
    d_descendants.resizeArray(number_of_nodes);
-
-   /*
-    * 
-    */
-   d_first.resizeArray(number_of_nodes+1);
-   d_boxes.resizeArray(number_of_boxes);
-
-   /*
-    * Construct d_boxes so that all boxes belonging to a processor
-    * are contiguous: the boxes belonging to processor j will
-    * be located in d_boxes[d_first[j]] through d_boxes[d_first[j+1]]-1.
-    */
-
-   //zero the array
-   int k;
-   for (k=0; k<number_of_nodes+1; ++k) {
-     d_first[k] = 0;
-   }
-
-   //count the number of boxes local to each processor
-   for (k=0; k<number_of_boxes; ++k) {
-      int owner = mapping.getProcessorAssignment(k);
-      d_first[owner+1] += 1;
-   }
-
-   //prefix-sum to find where the boxes for each processor start
-   for (k=1; k<number_of_nodes+1; ++k) {
-      d_first[k] += d_first[k-1];
-   }
-
-   //put the boxes where they belong
-   for (k=0; k<number_of_boxes; ++k) {
-      int owner = mapping.getProcessorAssignment(k);
-      d_boxes[ d_first[owner]  ] = boxes[k];
-      d_first[owner] += 1;
-   }
-
-   //finally, shift entries in d_first to the right
-   for (k=number_of_nodes; k>0; --k) {
-     d_first[k] = d_first[k-1]; 
-   }
-   d_first[k] = 0;
 
    /*
     * build the binary tree
@@ -136,10 +96,16 @@ template<int DIM>  BinaryTree<DIM>::~BinaryTree()
 */
 template<int DIM> int BinaryTree<DIM>::findParticipatingAnscestor(const Box<DIM> &box)
 {
+   return findParticipatingAnscestor(findParticipants(box));
+}
+
+template<int DIM> int BinaryTree<DIM>::findParticipatingAnscestor(
+   const std::vector<int> &participants) const
+{
    int node = d_myid;
    do {
       node = findParent(node);
-   } while (! participates(node, box) ); 
+   } while (! participates(node, participants) );
   return node;
 }
 
@@ -147,18 +113,29 @@ template<int DIM> int BinaryTree<DIM>::findParticipatingAnscestor(const Box<DIM>
 template<int DIM> void BinaryTree<DIM>::findParticipatingDescendants(const Box<DIM> &box,
                                                     tbox::Array<int> &id_out)
 {
+   findParticipatingDescendants(findParticipants(box), id_out);
+}
+
+template<int DIM> void BinaryTree<DIM>::findParticipatingDescendants(
+   const std::vector<int> &participants,
+   tbox::Array<int> &id_out)
+{
+   const std::vector<int> participants_and_ancestors =
+      findParticipantsAndAncestors(participants);
    d_descendants_len = 0;
 
    //perform recursive pre-order computation on left child, if s/he exists
    int left_child = findLeftChild(d_myid);
    if (left_child != -1) {
-      preorderComputation(left_child, box);
+      preorderComputation(left_child, participants,
+                          participants_and_ancestors);
    }
 
    //perform recursive pre-order computation on right child, if s/he exists
    int right_child = findRightChild(d_myid);
    if (right_child != -1) {
-      preorderComputation(right_child, box);
+      preorderComputation(right_child, participants,
+                          participants_and_ancestors);
    }
 
    //copy list of participating descendants from working to output space.
@@ -171,28 +148,40 @@ template<int DIM> void BinaryTree<DIM>::findParticipatingDescendants(const Box<D
 /*
 **********************************************************************
 *
+* Pre-order search for participating descendants, skipping subtrees
+* without participants.
 *
 **********************************************************************
 */
 
 
-template<int DIM> void BinaryTree<DIM>::preorderComputation(int node_id, const Box<DIM> &box)
+template<int DIM> void BinaryTree<DIM>::preorderComputation(
+   int node_id,
+   const std::vector<int> &participants,
+   const std::vector<int> &participants_and_ancestors)
 {
-   if (participates(node_id, box)) {
+   if (participates(node_id, participants)) {
       d_descendants[d_descendants_len++] = node_id;
+      return;
+   }
+
+   if (!std::binary_search(participants_and_ancestors.begin(),
+                           participants_and_ancestors.end(), node_id)) {
       return;
    }
 
    //perform recursive pre-order computation on left child, if s/he exists
    int left_child = findLeftChild(node_id);
    if (left_child != -1) {
-      preorderComputation(left_child, box);
+      preorderComputation(left_child, participants,
+                          participants_and_ancestors);
    }
 
    //perform recursive pre-order computation on right child, if s/he exists
    int right_child = findRightChild(node_id);
    if (right_child != -1) {
-      preorderComputation(right_child, box);
+      preorderComputation(right_child, participants,
+                          participants_and_ancestors);
    }
 }
 
@@ -210,12 +199,61 @@ template<int DIM> bool BinaryTree<DIM>::participates(int node_id, const Box<DIM>
      return true;
    }
 
-   for (int i=d_first[node_id]; i<d_first[node_id+1]; ++i) {
-      if (d_boxes[i].intersects(box)) {
-         return true;
+   return participates(node_id, findParticipants(box));
+}
+
+template<int DIM> bool BinaryTree<DIM>::participates(
+   int node_id,
+   const std::vector<int> &participants) const
+{
+   if (node_id == findRoot()) {
+     return true;
+   }
+
+   return std::binary_search(participants.begin(), participants.end(),
+                             node_id);
+}
+
+/*
+**********************************************************************
+*
+* Find the processors that own a box of the level that intersects
+* box, and those processors with their ancestors in the tree.
+*
+**********************************************************************
+*/
+
+template<int DIM> std::vector<int> BinaryTree<DIM>::findParticipants(
+   const Box<DIM> &box) const
+{
+   tbox::Array<int> indices;
+   d_box_tree.findOverlapIndices(indices, box);
+   std::vector<int> participants;
+   for (int i=0; i<indices.getSize(); ++i) {
+      participants.push_back(d_mapping.getProcessorAssignment(indices[i]));
+   }
+   std::sort(participants.begin(), participants.end());
+   participants.erase(std::unique(participants.begin(), participants.end()),
+                      participants.end());
+   return participants;
+}
+
+template<int DIM>
+std::vector<int> BinaryTree<DIM>::findParticipantsAndAncestors(
+   const std::vector<int> &participants) const
+{
+   std::vector<int> nodes;
+   for (std::size_t p=0; p<participants.size(); ++p) {
+      int node = participants[p];
+      nodes.push_back(node);
+      while (node != findRoot()) {
+         node = findParent(node);
+         nodes.push_back(node);
       }
    }
-   return false;
+   std::sort(nodes.begin(), nodes.end());
+   nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+   return nodes;
 }
 
 /*
@@ -233,12 +271,13 @@ template<int DIM> void BinaryTree<DIM>::reduce(const Box<DIM> &box, int *data, i
 {
 
 #ifdef HAVE_MPI
-   if (! participates(d_myid, box)) {
+   const std::vector<int> participants = findParticipants(box);
+   if (! participates(d_myid, participants)) {
       return;
    }
 
    tbox::Array<int> descendants;
-   findParticipatingDescendants(box, descendants);
+   findParticipatingDescendants(participants, descendants);
 
    int rcv_ct = descendants.getSize();
 
@@ -275,7 +314,7 @@ template<int DIM> void BinaryTree<DIM>::reduce(const Box<DIM> &box, int *data, i
 
    //send the result (i.e., the partially reduced data) to an ancestor
    if (d_myid != findRoot()) {
-      int anscestor = findParticipatingAnscestor(box);
+      int anscestor = findParticipatingAnscestor(participants);
       MPI_Send(data, len, MPI_INT, anscestor, 0, MPI_COMM_WORLD);
    }
 #endif
@@ -295,7 +334,8 @@ template<int DIM> void BinaryTree<DIM>::reduce(const Box<DIM> &box, int *data, i
 template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participants_box, 
                                     Box<DIM> &box_to_bcast)
 {
-   if (! participates(d_myid, participants_box)) {
+   const std::vector<int> participants = findParticipants(participants_box);
+   if (! participates(d_myid, participants)) {
       return;
    }
    
@@ -303,7 +343,7 @@ template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participant
     * receive the box being broadcast
     */
    if (d_myid != findRoot()) {
-     int anscestor = findParticipatingAnscestor(participants_box);
+     int anscestor = findParticipatingAnscestor(participants);
      BoxComm<DIM>::recvBox(box_to_bcast, anscestor);
    }
 
@@ -311,7 +351,7 @@ template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participant
     * send the box being broadcast to descendants in the tree
     */
    tbox::Array<int> descendants;
-   findParticipatingDescendants(participants_box, descendants);
+   findParticipatingDescendants(participants, descendants);
    int rcv_ct = descendants.getSize();
   
    if (rcv_ct) {
@@ -323,7 +363,8 @@ template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participant
                                     int &value)
 {
 #ifdef HAVE_MPI
-   if (! participates(d_myid, participants_box)) {
+   const std::vector<int> participants = findParticipants(participants_box);
+   if (! participates(d_myid, participants)) {
       return;
    }
    
@@ -331,7 +372,7 @@ template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participant
     * receive the value being broadcast
     */
    if (d_myid != findRoot()) {
-     int anscestor = findParticipatingAnscestor(participants_box);
+     int anscestor = findParticipatingAnscestor(participants);
      MPI_Status status;
      MPI_Recv(&value, 1, MPI_INT, anscestor, 0, MPI_COMM_WORLD, &status);
    }
@@ -340,7 +381,7 @@ template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participant
     * send the box being broadcast to descendants in the tree
     */
    tbox::Array<int> descendants;
-   findParticipatingDescendants(participants_box, descendants);
+   findParticipatingDescendants(participants, descendants);
    int send_ct = descendants.getSize();
   
    if (send_ct) {
@@ -406,30 +447,33 @@ template<int DIM> void BinaryTree<DIM>::buildParticipatingCommunicator(
                              world_group, world_ranks);
 
    /*
+    * find the rank of the root processor in the old group.
+    */
+   int root = findRoot();
+   int new_root = -1;
+   for (int m=0; m<old_np; ++m) {
+      if (world_ranks[m] == root) {
+         new_root = m;
+      }
+   }
+
+   /*
     * for each processor in the old group, determine if
     * if should be in the new group.
     */
+   const std::vector<int> participants = findParticipants(box);
    tbox::Array<bool> in_new_group(old_np);
    int new_np = 0;
    for (int i=0; i<old_np; ++i) {
       int world_id = world_ranks[i];
 
-      if (participates(world_id, box)) {
+      if (participates(world_id, participants)) {
 
          in_new_group[i] = true;
          ++new_np;
       } else {
          in_new_group[i] = false;
       } 
-
-      int root = findRoot();
-      int new_root = -1;
-      for (int m=0; m<old_np; ++m) {
-         world_id = world_ranks[m];
-         if (world_id == root) {
-            new_root = m;
-         }
-      }
 
       /*
        * ensure the root processor is in the new group!
