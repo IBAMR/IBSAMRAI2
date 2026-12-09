@@ -279,10 +279,13 @@ template<int DIM> struct BalanceUtilities
 
 private:
    /*
-    * Assign each box to a processor as binPack() does.  work holds the
-    * starting workload of each processor and is updated.
+    * Assign each box, in order, to the processor where it fits most
+    * tightly under avg_work or, if it fits nowhere, where it overflows
+    * least; ties go to the lowest processor number.  Record each
+    * assignment in mapping, and add each box's weight to work, the
+    * workload of each processor.
     */
-   static void privateBinPackWithOrderedSet(
+   static void privateBinPackInOrder(
       hier::ProcessorMapping& mapping,
       const tbox::Array<double>& weights,
       tbox::Array<double>& work,
