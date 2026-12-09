@@ -13,10 +13,14 @@
 #include "BoxList.h"
 
 #include "BoxArray.h"
+#include "BoxTree.h"
 #include "Index.h"
 #ifdef DEBUG_CHECK_ASSERTIONS
 #include "tbox/Utilities.h"
 #endif
+
+#include <climits>
+#include <cstdint>
 
 #ifdef DEBUG_NO_INLINE
 #include "BoxList.I"
@@ -495,26 +499,71 @@ template<int DIM> void BoxList<DIM>::coarsen(const IntVector<DIM>& ratio)
 
 template<int DIM> bool BoxList<DIM>::boxesIntersect() const
 {
-   bool intersections = false;
+   /*
+    * An empty box intersects no box, so only the others are compared.
+    */
+   int nboxes = 0;
+   Box<DIM> bounding_box;
+   for (typename BoxList<DIM>::Iterator lb(*this); lb; lb++) {
+      if (!lb().empty()) {
+         nboxes++;
+         bounding_box += lb();
+      }
+   }
+   if (nboxes < 2) {
+      return(false);
+   }
 
-   BoxList<DIM> my_boxes(*this);
-   while (!intersections && !my_boxes.isEmpty()) {
-      Box<DIM> tryMe = my_boxes.getFirstItem();
-      my_boxes.removeFirstItem();
- 
-      BoxList<DIM> test_boxes = my_boxes;
-
-      while (!intersections && !test_boxes.isEmpty()) {
-         Box<DIM> whatAboutMe = test_boxes.getFirstItem();
-         test_boxes.removeFirstItem();
-  
-         if (tryMe.intersects(whatAboutMe)) {
-            intersections = true;
-         }
+   BoxArray<DIM> boxes(nboxes);
+   int nfilled = 0;
+   for (typename BoxList<DIM>::Iterator lb(*this); lb; lb++) {
+      if (!lb().empty()) {
+         boxes[nfilled] = lb();
+         nfilled++;
       }
    }
 
-   return(intersections);
+   /*
+    * The boxes are compared pair by pair if their bounding box reaches
+    * more than INT_MAX/2 cells from the origin, or spans more than
+    * INT_MAX/2 cells in some direction.  BoxTreeNode finds the midpoint
+    * of a span by adding its two ends, and BoxTree adds a bin size of up
+    * to the span to the span, so either sum could otherwise overflow.
+    */
+   bool use_tree = true;
+   for (int id = 0; id < DIM; id++) {
+      const std::int64_t lower = bounding_box.lower(id);
+      const std::int64_t upper = bounding_box.upper(id);
+      if ( (lower < -(INT_MAX/2)) || (upper > INT_MAX/2) ||
+           (upper - lower + 1 > INT_MAX/2) ) {
+         use_tree = false;
+      }
+   }
+
+   if (!use_tree) {
+      for (int ib = 0; ib < nboxes; ib++) {
+         for (int jb = ib+1; jb < nboxes; jb++) {
+            if (boxes[ib].intersects(boxes[jb])) {
+               return(true);
+            }
+         }
+      }
+      return(false);
+   }
+
+   /*
+    * A query with a box finds that box itself and any box that
+    * intersects it.
+    */
+   const BoxTree<DIM> tree(boxes);
+   tbox::Array<int> indices;
+   for (int ib = 0; ib < nboxes; ib++) {
+      tree.findOverlapIndices(indices, boxes[ib]);
+      if (indices.getSize() > 1) {
+         return(true);
+      }
+   }
+   return(false);
 }
 
 /*
