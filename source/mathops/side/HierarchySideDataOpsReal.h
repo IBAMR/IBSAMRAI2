@@ -440,7 +440,7 @@ private:
     * Build d_nonoverlapping_side_boxes if resetLevels() cleared it.  Only
     * numberOfEntries() reads it.
     */
-   void maybeResetOverlappingBoxLists() const;
+   void buildNonoverlappingBoxListsIfNeeded() const;
 };
 
 }
