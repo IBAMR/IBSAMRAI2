@@ -10,6 +10,8 @@
 #include "tbox/MathUtilities.h"
 #include "tbox/Utilities.h"
 
+#include <cstdint>
+
 #ifndef NULL
 #define NULL (0)
 #endif
@@ -217,11 +219,13 @@ bool Box<DIM>::coalesceIntervals(
    bool retval = false;
    if (dim == 1) {
       // interval 1 to the right of interval 2.
-      if ( (lo1[0] <= hi2[0]+1) && (hi2[0] <= hi1[0]) ) {
+      if ( (lo1[0] <= static_cast<std::int64_t>(hi2[0])+1) &&
+           (hi2[0] <= hi1[0]) ) {
          retval = true; return(retval);
       }
       // interval 1 to the left of interval 2.
-      if ( (lo1[0] <= lo2[0]) && (lo2[0] <= hi1[0]+1) ) {
+      if ( (lo1[0] <= lo2[0]) &&
+           (lo2[0] <= static_cast<std::int64_t>(hi1[0])+1) ) {
          retval = true; return(retval);
       }
    } else {
