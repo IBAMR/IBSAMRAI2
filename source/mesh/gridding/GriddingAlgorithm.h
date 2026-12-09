@@ -629,6 +629,16 @@ private:
         const int base_ln);
 
    /*
+    * Stop if a new box for the level finer than coarse_level_number, in
+    * the coarse index space, has a cell outside the proper nesting boxes.
+    * Extension to the domain boundary can move a box there.
+    */
+   void checkNewBoxesNest(
+      const hier::BoxList<DIM>& boxes,
+      const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
+      const int coarse_level_number) const;
+
+   /*
     * Set integer tags to specified value on intersection between patch
     * level and given box array.  The index value corresponds to the patch
     * descriptor entry of the cell-centered integer tag array.  The boolean
