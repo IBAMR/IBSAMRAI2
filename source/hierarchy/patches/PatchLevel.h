@@ -263,6 +263,22 @@ public:
       bool defer_boundary_box_creation = false);
 
    /**
+    * Return true if each patch of this level has the periodic shifts of
+    * the same patch of the given fine level divided by the ratio;
+    * otherwise, including when the levels have different numbers of
+    * patches, return false.  For a level made from the fine level by
+    * setCoarsenedPatchLevel(), the periodic images of this level are then
+    * the coarsened images of the fine level.  The shifts differ only when
+    * the physical domain, or a fine box at a periodic boundary, is not
+    * aligned with the ratio.
+    *
+    * When assertion checking is active, the fine level must not be null.
+    */
+   bool hasCoarsenedPeriodicShiftsOf(
+      const tbox::Pointer<hier::PatchLevel<DIM> > fine_level,
+      const hier::IntVector<DIM>& coarsen_ratio) const;
+
+   /**
     * Create and store the boundary boxes for this level, if they do not
     * already exist.  If they have already been construction, this function
     * does nothing.  If the level is constructed with boundary box

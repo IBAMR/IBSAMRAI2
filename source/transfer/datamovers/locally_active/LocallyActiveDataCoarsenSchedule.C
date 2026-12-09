@@ -550,7 +550,24 @@ void LocallyActiveDataCoarsenSchedule<DIM>::generateScheduleBoxTree()
 {
    t_gen_sched_box_tree->start();
 
-   tbox::Pointer< hier::BoxTree<DIM> > box_tree = d_temp_crse_level->getBoxTree();
+   /*
+    * Temporary level patch p is fine level patch p coarsened by the ratio
+    * between the levels, with the same owner.  A coarsened non-empty fine
+    * box meets a box exactly when the fine box meets that box refined by
+    * the ratio, so querying the fine level's cached tree with refined boxes
+    * finds the same patches as a tree of the temporary level.  Periodic
+    * images correspond as well when the shifts do; otherwise, use the
+    * temporary level's tree.
+    */
+   tbox::Pointer< hier::BoxTree<DIM> > box_tree;
+   hier::IntVector<DIM> query_ratio(1);
+   if (d_temp_crse_level->hasCoarsenedPeriodicShiftsOf(
+          d_fine_level, d_ratio_between_levels)) {
+      box_tree = d_fine_level->getBoxTree();
+      query_ratio = d_ratio_between_levels;
+   } else {
+      box_tree = d_temp_crse_level->getBoxTree();
+   }
 
    hier::IntVector<DIM> dst_growth = getMaxGhostsToGrow();
 
@@ -563,14 +580,14 @@ void LocallyActiveDataCoarsenSchedule<DIM>::generateScheduleBoxTree()
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
       dst_box_plus_ghosts.grow(dst_growth);
+      const hier::Box<DIM> query_box =
+         hier::Box<DIM>::refine(dst_box_plus_ghosts, query_ratio);
 
       tbox::Array<int> src_nabor_indices;
       if (dst_mapping.isMappingLocal(dp)) {
-         box_tree->findOverlapIndices(
-            src_nabor_indices, dst_box_plus_ghosts);
+         box_tree->findOverlapIndices(src_nabor_indices, query_box);
       } else {
-         box_tree->findLocalOverlapIndices(
-            src_nabor_indices, dst_box_plus_ghosts);
+         box_tree->findLocalOverlapIndices(src_nabor_indices, query_box);
       }
 
       int src_len = src_nabor_indices.getSize();
