@@ -13,6 +13,7 @@
 #include "BoxList.h"
 
 #include "BoxArray.h"
+#include "BoxTree.h"
 #include "Index.h"
 #ifdef DEBUG_CHECK_ASSERTIONS
 #include "tbox/Utilities.h"
@@ -495,26 +496,41 @@ template<int DIM> void BoxList<DIM>::coarsen(const IntVector<DIM>& ratio)
 
 template<int DIM> bool BoxList<DIM>::boxesIntersect() const
 {
-   bool intersections = false;
+   /*
+    * An empty box intersects no box, so only the others are compared.
+    */
+   int nboxes = 0;
+   for (typename BoxList<DIM>::Iterator lb(*this); lb; lb++) {
+      if (!lb().empty()) {
+         nboxes++;
+      }
+   }
+   if (nboxes < 2) {
+      return(false);
+   }
 
-   BoxList<DIM> my_boxes(*this);
-   while (!intersections && !my_boxes.isEmpty()) {
-      Box<DIM> tryMe = my_boxes.getFirstItem();
-      my_boxes.removeFirstItem();
- 
-      BoxList<DIM> test_boxes = my_boxes;
-
-      while (!intersections && !test_boxes.isEmpty()) {
-         Box<DIM> whatAboutMe = test_boxes.getFirstItem();
-         test_boxes.removeFirstItem();
-  
-         if (tryMe.intersects(whatAboutMe)) {
-            intersections = true;
-         }
+   BoxArray<DIM> boxes(nboxes);
+   int nfilled = 0;
+   for (typename BoxList<DIM>::Iterator lb(*this); lb; lb++) {
+      if (!lb().empty()) {
+         boxes[nfilled] = lb();
+         nfilled++;
       }
    }
 
-   return(intersections);
+   /*
+    * A query with a box finds that box itself and any box that
+    * intersects it.
+    */
+   const BoxTree<DIM> tree(boxes);
+   tbox::Array<int> indices;
+   for (int ib = 0; ib < nboxes; ib++) {
+      tree.findOverlapIndices(indices, boxes[ib]);
+      if (indices.getSize() > 1) {
+         return(true);
+      }
+   }
+   return(false);
 }
 
 /*
