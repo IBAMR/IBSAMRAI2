@@ -148,6 +148,7 @@ public:
     *
     * The integer array will contain the indices of all boxes (in the BoxArray 
     * that was passed to the constructor) and that overlap the specified \b box.  
+    * The indices are in increasing order, without duplicates.
     *
     * @param indices           integer array to hold the array indices of 
     *                          the overlapping boxes in the box array.
@@ -166,7 +167,8 @@ public:
     * determined from the mapping information passed to the constructor.  This
     * routine will result in an unrecoverable exception if a constructor that
     * does not accept the mapping information was used to create this object.
-    * See the comments for the constructors. 
+    * See the comments for the constructors.  The indices are in increasing
+    * order, without duplicates, as for findOverlapIndices().
     *
     * @param indices           integer array to hold the array indices of
     *                          the overlapping boxes in the box array.

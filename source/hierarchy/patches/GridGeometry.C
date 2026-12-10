@@ -13,6 +13,7 @@
 #include "SAMRAI_config.h"
 
 #include <stdlib.h>
+#include <utility>
 
 
 #include "GridGeometry.h"
@@ -71,14 +72,13 @@ template<int DIM>  GridGeometry<DIM>::~GridGeometry()
 *                                                                       *
 * Compute boundary boxes for all patches in patch level.  The domain    *
 * array describes the interior of the level index space.  Note that     *
-* boundaries is assumed to be an array of DIM * #patches Arrays of     *
-* BoundaryBoxes.                                                        *
+* boundaries must contain DIM * #patches Arrays of BoundaryBoxes.       *
 *                                                                       *
 *************************************************************************
 */
 
 template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
-   tbox::Array<hier::BoundaryBox<DIM> > boundaries[],
+   tbox::Array< tbox::Array< BoundaryBox<DIM> > >& boundaries,
    const PatchLevel<DIM>& level,
    const IntVector<DIM>& periodic_shift,
    const IntVector<DIM>& ghost_width,
@@ -87,6 +87,7 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
 {
 #ifdef DEBUG_CHECK_ASSERTIONS
    TBOX_ASSERT(ghost_width >= hier::IntVector<DIM>(0));
+   TBOX_ASSERT(boundaries.getSize() == DIM * level.getNumberOfPatches());
 
    int num_per_dirs = 0;
    for (int i = 0; i < DIM; i++) {
@@ -95,6 +96,21 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
       }
    }
 #endif
+
+   BoxList<DIM> domain_list(domain);
+   if (periodic_shift != IntVector<DIM>(0)) {
+      domain_list.grow(periodic_shift);
+   }
+   const BoxArray<DIM> grown_domain(domain_list);
+   const BoxTree<DIM> grown_domain_tree(grown_domain);
+#ifdef DEBUG_CHECK_ASSERTIONS
+   const BoxTree<DIM> domain_tree(domain);
+#endif
+
+   // Every boundary box of a patch lies in the patch box grown by growth.
+   const IntVector<DIM> growth(
+      IntVector<DIM>::max(IntVector<DIM>(1), ghost_width));
+   tbox::Array<int> nearby;
 
    for (typename PatchLevel<DIM>::Iterator ip(&level); ip; ip++) {
       tbox::Pointer< Patch<DIM> > patch = level.getPatch(ip());
@@ -105,23 +121,33 @@ template<int DIM> void GridGeometry<DIM>::computeBoundaryBoxesOnLevel(
 
          Box<DIM> box(patch->getBox());
 
-         /* 
-          * patch_boundaries is an array of DIM BoxLists.
+         grown_domain_tree.findOverlapIndices(nearby,
+                                              Box<DIM>::grow(box, growth));
+         BoxList<DIM> nearby_domain_boxes;
+         for (int i = 0; i < nearby.getSize(); i++) {
+            nearby_domain_boxes.appendItem(grown_domain[nearby[i]]);
+         }
+
+         /*
+          * patch_boundaries is an array of DIM arrays of boundary boxes.
           * patch_boundaries[DIM-1] will store boundary boxes of the node type.
           * If DIM > 1, patch_boundaries[DIM-2] will store boundary boxes of
           * the edge type, and if DIM > 2, patch_boundaries[DIM-3] will store
           * boundary boxes of the face type.
           */
-
-         getBoundaryBoxes(&boundaries[n], box, domain, ghost_width,
-                          periodic_shift);
+         tbox::Array< BoundaryBox<DIM> > patch_boundaries[DIM];
+         getBoundaryBoxesFromDomainList(patch_boundaries, box,
+                                        nearby_domain_boxes,
+                                        ghost_width, periodic_shift);
 
          for (int j = 0; j < DIM; j++) {
+            boundaries[n+j] = std::move(patch_boundaries[j]);
 
 #ifdef DEBUG_CHECK_ASSERTIONS
             for (int k = 0; k < boundaries[n+j].getSize(); k++) {
                TBOX_ASSERT(checkBoundaryBox(boundaries[n+j][k], *patch,
-                                       domain, num_per_dirs, ghost_width));
+                                       domain_tree, num_per_dirs,
+                                       ghost_width));
             }
 #endif
          }
@@ -368,9 +394,8 @@ template<int DIM>
 void hier::GridGeometry<DIM>::setBoundaryBoxes(
    hier::PatchLevel<DIM>& level)
 {
-   tbox::Array<hier::BoundaryBox<DIM> >* boundaries =
-      new tbox::Array< hier::BoundaryBox<DIM> >[DIM *
-                                                level.getNumberOfPatches()];
+   tbox::Array< tbox::Array< BoundaryBox<DIM> > > boundaries(
+      DIM * level.getNumberOfPatches());
 
    hier::BoxArray<DIM> domain(level.getPhysicalDomain());
    computeBoundaryBoxesOnLevel(
@@ -386,8 +411,6 @@ void hier::GridGeometry<DIM>::setBoundaryBoxes(
 
       patch->getPatchGeometry()->setBoundaryBoxesOnPatch(&boundaries[n]);
    }
-
-   delete[] boundaries;
 }
 
 /*
@@ -582,11 +605,34 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForPatch(
 */
 
 template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
-   tbox::Array< BoundaryBox<DIM> > boundaries[DIM], 
+   tbox::Array< BoundaryBox<DIM> > (&boundaries)[DIM],
    const Box<DIM>& box, 
    const BoxArray<DIM>& domain_boxes, 
    const IntVector<DIM>& ghosts, 
    const IntVector<DIM> &periodic_shift) const
+{
+   BoxList<DIM> domain_list(domain_boxes);
+   if (periodic_shift != IntVector<DIM>(0)) {
+      domain_list.grow(periodic_shift);
+   }
+   getBoundaryBoxesFromDomainList(boundaries, box, domain_list, ghosts,
+                                  periodic_shift);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Compute boundary boxes of a patch from the domain boxes near it.      *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GridGeometry<DIM>::getBoundaryBoxesFromDomainList(
+   tbox::Array< BoundaryBox<DIM> > (&boundaries)[DIM],
+   const Box<DIM>& box,
+   const BoxList<DIM>& domain_list,
+   const IntVector<DIM>& ghosts,
+   const IntVector<DIM> &periodic_shift)
 {
 
    const Index<DIM> ifirst = box.lower();
@@ -662,11 +708,6 @@ template<int DIM> void GridGeometry<DIM>::getBoundaryBoxes(
                      border.upper(j) = ilast(j) + ghosts(j);
                      border.lower(j) = ifirst(j) - ghosts(j);
                   }
-               }
-
-               BoxList<DIM> domain_list(domain_boxes);
-               if (num_per_dirs != 0) {
-                  domain_list.grow(periodic_shift);
                }
 
                /*
@@ -1019,7 +1060,7 @@ template<int DIM> bool GridGeometry<DIM>::checkPeriodicValidity(
 template<int DIM> bool GridGeometry<DIM>::checkBoundaryBox(
    const BoundaryBox<DIM>& boundary_box,
    const Patch<DIM>& patch,
-   const BoxArray<DIM>& domain,
+   const BoxTree<DIM>& domain_tree,
    const int num_per_dirs,
    const IntVector<DIM> &max_data_ghost_width ) const
 {
@@ -1087,12 +1128,9 @@ template<int DIM> bool GridGeometry<DIM>::checkBoundaryBox(
    /*
     * check that the boundary box is outside the physical domain.
     */
-   BoxList<DIM> domain_list(domain);
-   BoxList<DIM> bbox_list(bbox);
-
-   domain_list.intersectBoxes(bbox_list);
-   
-   if (domain_list.getNumberOfItems()) {
+   tbox::Array<int> overlap_indices;
+   domain_tree.findOverlapIndices(overlap_indices, bbox);
+   if (overlap_indices.getSize() > 0) {
       return_val = false;
    }
 
