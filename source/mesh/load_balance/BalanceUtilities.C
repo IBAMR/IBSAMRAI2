@@ -907,11 +907,11 @@ template<int DIM> double BalanceUtilities<DIM>::computeNonUniformWorkload(
 /*
 *************************************************************************
 *                                                                       *
-* Assign each box to a processor for binPack().                         *
+* Assign each box where it fits most tightly or overflows least.        *
 *                                                                       *
 *************************************************************************
 */
-template<int DIM> void BalanceUtilities<DIM>::privateBinPackWithOrderedSet(
+template<int DIM> void BalanceUtilities<DIM>::privateBinPackInOrder(
    hier::ProcessorMapping& mapping,
    const tbox::Array<double>& weights,
    tbox::Array<double>& work,
@@ -1055,7 +1055,7 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
     * d >= 0, or, if it fits nowhere, the largest d.  Equal values of d go
     * to the lowest processor number.
     */
-   privateBinPackWithOrderedSet(mapping, weights, work, avg_work);
+   privateBinPackInOrder(mapping, weights, work, avg_work);
 
    /*
     * Estimate load balance efficiency
