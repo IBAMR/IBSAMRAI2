@@ -1059,6 +1059,101 @@ PatchLevel<DIM>::findRemotePatchOverlaps(
 /*
  * ************************************************************************
  *
+ * Periodic images of patches that the level does not list.
+ *
+ * ************************************************************************
+ */
+
+template<int DIM> void PatchLevel<DIM>::findUnlistedPeriodicImages(
+   std::vector<int>& patch_numbers,
+   std::vector< IntVector<DIM> >& shifts,
+   BoxList<DIM>& cells,
+   const Box<DIM>& fill_box)
+{
+   if (cells.isEmpty()) {
+      return;
+   }
+
+   const Box<DIM> domain_box(d_physical_domain.getBoundingBox());
+   const Box<DIM> search_box(Box<DIM>::grow(fill_box, IntVector<DIM>(1)));
+   if (domain_box.contains(search_box)) {
+      return;
+   }
+
+   const std::vector< IntVector<DIM> > nearby_shifts =
+      getNearbyPeriodicShifts();
+   for (std::size_t k = 0; k < nearby_shifts.size(); k++) {
+      const IntVector<DIM>& shift = nearby_shifts[k];
+      const Box<DIM> shifted_search_box(Box<DIM>::shift(search_box, -shift));
+      if (!shifted_search_box.intersects(domain_box)) {
+         continue;
+      }
+
+      tbox::Array<int> indices;
+      getBoxTree()->findOverlapIndices(indices, shifted_search_box);
+      for (int j = 0; j < indices.getSize(); j++) {
+         const Box<DIM> image(Box<DIM>::shift(d_boxes[indices[j]], shift));
+         BoxList<DIM> image_cells(cells);
+         image_cells.intersectBoxes(image);
+         /*
+          * The cells exclude everything that patches and listed images
+          * cover, so an image that covers some of them is not listed.
+          */
+         if (!image_cells.isEmpty()) {
+            cells.removeIntersections(image);
+            patch_numbers.push_back(indices[j]);
+            shifts.push_back(shift);
+         }
+      }
+   }
+}
+
+/*
+ * ************************************************************************
+ *
+ * Periodic shifts by at most one period.
+ *
+ * ************************************************************************
+ */
+
+template<int DIM> std::vector< IntVector<DIM> >
+PatchLevel<DIM>::getNearbyPeriodicShifts() const
+{
+   const IntVector<DIM> periodic_shift =
+      d_geometry->getPeriodicShift(d_ratio_to_level_zero);
+
+   /*
+    * For each periodic direction, combine every shift found so far with
+    * a step of -1, 0, or 1 period in that direction.
+    */
+   std::vector< IntVector<DIM> > shifts(1, IntVector<DIM>(0));
+   for (int d = 0; d < DIM; d++) {
+      if (periodic_shift(d) == 0) {
+         continue;
+      }
+      std::vector< IntVector<DIM> > new_shifts;
+      for (int step = -1; step <= 1; step++) {
+         for (std::size_t i = 0; i < shifts.size(); i++) {
+            IntVector<DIM> shift(shifts[i]);
+            shift(d) = step * periodic_shift(d);
+            new_shifts.push_back(shift);
+         }
+      }
+      shifts.swap(new_shifts);
+   }
+
+   std::vector< IntVector<DIM> > nonzero_shifts;
+   for (std::size_t i = 0; i < shifts.size(); i++) {
+      if (shifts[i] != IntVector<DIM>(0)) {
+         nonzero_shifts.push_back(shifts[i]);
+      }
+   }
+   return(nonzero_shifts);
+}
+
+/*
+ * ************************************************************************
+ *
  * Private member function that sets arrays indicating whether patches
  * touch domain boundary.
  *

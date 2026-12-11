@@ -1665,7 +1665,18 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleNSquare
 			      dst_level,
 			      src_level);
 
+   const bool take_from_owners = takesBorderDataFromOwners();
+
    for (int dp = 0; dp < dst_npatches; dp++) {
+
+      if (take_from_owners) {
+         constructUnlistedImageTransactions(fine_priority_schedule,
+                                            coarse_priority_schedule,
+                                            fill_boxes[dp].getBoxList(),
+                                            dst_level, dp,
+                                            src_level,
+                                            use_time_interpolation);
+      }
 
       for (int sp = 0; sp < src_npatches; sp++) {
 
@@ -1676,7 +1687,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleNSquare
 					  coarse_priority_schedule,
 					  fill_boxes[dp].getBoxList(),
 					  dst_level, dp,
-					  src_level, sp,
+					  src_level, sp, NULL,
 					  use_time_interpolation);
 
 	 }  // if either source or destination patch is local
@@ -1731,7 +1742,9 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxGrap
 
    tbox::Pointer< hier::BoxGraph<DIM> > box_graph;
 
-   if (dst_level == src_level) {
+   const bool take_from_owners = takesBorderDataFromOwners();
+   const int extra_width = take_from_owners ? 1 : 0;
+   if (dst_level == src_level && extra_width == 0) {
 
       box_graph = dst_level->getBoxGraph();
 
@@ -1740,7 +1753,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxGrap
       hier::IntVector<DIM> growth =
 	 hier::IntVector<DIM>::max(d_max_scratch_gcw, getMaxDestinationGhosts());
       int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
-      hier::IntVector<DIM> dst_growth(max_gcw);
+      hier::IntVector<DIM> dst_growth(max_gcw + extra_width);
 
       box_graph = new hier::BoxGraph<DIM>(src_boxes,
 				     src_level->getShiftsForLevel(),
@@ -1759,6 +1772,15 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxGrap
 	 src_nabor_indices = box_graph->getLocalSrcOverlapIndices(dp);
       }
 
+      if (take_from_owners) {
+         constructUnlistedImageTransactions(fine_priority_schedule,
+                                            coarse_priority_schedule,
+                                            fill_boxes[dp].getBoxList(),
+                                            dst_level, dp,
+                                            src_level,
+                                            use_time_interpolation);
+      }
+
       int src_len = src_nabor_indices.getSize();
       for (int spp = 0; spp < src_len; spp++) {
 
@@ -1768,7 +1790,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxGrap
 				       coarse_priority_schedule,
 				       fill_boxes[dp].getBoxList(),
 				       dst_level, dp,
-				       src_level, sp,
+				       src_level, sp, NULL,
 				       use_time_interpolation);
 
       } // loop over source patches
@@ -1822,7 +1844,9 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    hier::IntVector<DIM> growth =
       hier::IntVector<DIM>::max(d_max_scratch_gcw, getMaxDestinationGhosts());
    int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
-   hier::IntVector<DIM> dst_growth(max_gcw);
+   const bool take_from_owners = takesBorderDataFromOwners();
+   const int extra_width = take_from_owners ? 1 : 0;
+   hier::IntVector<DIM> dst_growth(max_gcw + extra_width);
 
    /*
     * Find the local source patches that overlap the remote destination
@@ -1843,6 +1867,18 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    for (int dp = 0; dp < dst_npatches; dp++) {
 
       if (find_remote_overlaps && !dst_mapping.isMappingLocal(dp)) {
+	 /*
+	  * As for local destination patches, send the border values of the
+	  * unlisted periodic images of local source patches first.
+	  */
+	 if (take_from_owners) {
+	    constructUnlistedImageTransactions(fine_priority_schedule,
+					       coarse_priority_schedule,
+					       fill_boxes[dp].getBoxList(),
+					       dst_level, dp,
+					       src_level,
+					       use_time_interpolation);
+	 }
 	 while (next_overlap < remote_overlaps.size() &&
 		remote_overlaps[next_overlap].first == dp) {
 	    const int sp = remote_overlaps[next_overlap].second;
@@ -1850,7 +1886,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
 					  coarse_priority_schedule,
 					  fill_boxes[dp].getBoxList(),
 					  dst_level, dp,
-					  src_level, sp,
+					  src_level, sp, NULL,
 					  use_time_interpolation);
 	    ++next_overlap;
 	 }
@@ -1870,6 +1906,15 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
 	    src_nabor_indices, dst_box_plus_ghosts);
       }
 
+      if (take_from_owners) {
+         constructUnlistedImageTransactions(fine_priority_schedule,
+                                            coarse_priority_schedule,
+                                            fill_boxes[dp].getBoxList(),
+                                            dst_level, dp,
+                                            src_level,
+                                            use_time_interpolation);
+      }
+
       int src_len = src_nabor_indices.getSize();
       for (int spp = 0; spp < src_len; spp++) {
 
@@ -1879,7 +1924,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
 				       coarse_priority_schedule,
 				       fill_boxes[dp].getBoxList(),
 				       dst_level, dp,
-				       src_level, sp,
+				       src_level, sp, NULL,
 				       use_time_interpolation);
 
       } // loop over source patches
@@ -2267,6 +2312,7 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
    int dst_patch_id,
    tbox::Pointer< hier::PatchLevel<DIM> > src_level,
    int src_patch_id,
+   const tbox::List< hier::IntVector<DIM> >* shifts,
    bool use_time_interpolation)
 {
 #ifdef DEBUG_CHECK_ASSERTIONS
@@ -2318,13 +2364,14 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
     * Test all potential intersections between source box and fill
     * boxes including boxes shifted via periodic boundary conditions.
     * If there are periodic shifts, the source is always shifted
-    * relative to the destination.
+    * relative to the destination.  If shifts are given, test only them.
     */
 
    typename tbox::List< hier::IntVector<DIM> >::Iterator
-      sh(src_level->getShiftsForPatch(src_patch_id));
+      sh(shifts != NULL ? *shifts :
+         src_level->getShiftsForPatch(src_patch_id));
 
-   bool zero_shift = true;
+   bool zero_shift = (shifts == NULL);
 
    while (sh || zero_shift) {
 
@@ -2412,6 +2459,14 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                                                           s_constant_one_intvector));
                test_mask = tmp_dst_fill_box * shifted;
             }
+            /*
+             * A source box next to the fill box can still own data on its
+             * boundary.
+             */
+            if (test_mask.empty() && take_from_owners) {
+               test_mask = getOwnerRegion(dst_fill_box, dst_box, dst_gcw) *
+                  shifted;
+            }
             hier::Box<DIM> src_mask( hier::Box<DIM>::shift( test_mask,-shift) );
 
             /*
@@ -2436,7 +2491,8 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
             if (take_from_owners && !overlap.isNull() &&
                 !overlap->isOverlapEmpty()) {
                overlap = dst_geometry->restrictOverlapToOwnedData(
-                  overlap, getOwnerRegion(dst_fill_box, dst_gcw) * shifted,
+                  overlap,
+                  getOwnerRegion(dst_fill_box, dst_box, dst_gcw) * shifted,
                   d_owned_border_data[nc]);
             }
 /*	    tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
@@ -2567,7 +2623,8 @@ template<int DIM> void RefineSchedule<DIM>::findOwnedBorderData(
 
    hier::BoxList<DIM> src_cells;
    for (typename hier::BoxList<DIM>::Iterator b(fill_boxes); b; b++) {
-      const hier::Box<DIM> region(getOwnerRegion(ghost_box * b(), dst_gcw));
+      const hier::Box<DIM> region(
+         getOwnerRegion(ghost_box * b(), dst_box, dst_gcw));
       if (!region.empty()) {
          src_cells.appendItem(region);
       }
@@ -2575,6 +2632,14 @@ template<int DIM> void RefineSchedule<DIM>::findOwnedBorderData(
 
    hier::BoxList<DIM> uncovered_cells(src_cells);
    src_level->getBoxTree()->removeIntersections(uncovered_cells);
+   /*
+    * Only the cells that unlisted images cover are needed here.
+    */
+   std::vector<int> image_patch_ids;
+   std::vector< hier::IntVector<DIM> > image_shifts;
+   src_level->findUnlistedPeriodicImages(image_patch_ids, image_shifts,
+                                         uncovered_cells,
+                                         fill_boxes.getBoundingBox());
    if (!uncovered_cells.isEmpty()) {
       src_cells.removeIntersections(uncovered_cells);
    }
@@ -2593,17 +2658,114 @@ template<int DIM> void RefineSchedule<DIM>::findOwnedBorderData(
 
 template<int DIM> hier::Box<DIM> RefineSchedule<DIM>::getOwnerRegion(
    const hier::Box<DIM>& dst_fill_box,
+   const hier::Box<DIM>& dst_box,
    const hier::IntVector<DIM>& dst_gcw)
 {
    /*
-    * Data without ghost cells on the boundary of the fill box are touched
-    * by the cells next to it, which also supply them (see the source mask
-    * in constructScheduleTransactions()).
+    * Data on the boundary of a fill box are touched by the cells next to
+    * it.  Those cells can own them when the fill box is the whole ghost
+    * box, or when the data have no ghost cells.  When the fill box is only
+    * part of the ghost box, owners are chosen among the cells inside it, so
+    * a datum on its boundary can come from different patches for different
+    * destination patches.
     */
-   if (dst_fill_box.empty() || dst_gcw != s_constant_zero_intvector) {
+   if (dst_fill_box.empty()) {
       return(dst_fill_box);
    }
-   return(hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+   if (dst_gcw == s_constant_zero_intvector ||
+       dst_fill_box == hier::Box<DIM>::grow(dst_box, dst_gcw)) {
+      return(hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
+   }
+   return(dst_fill_box);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Check the items for data taken from owners.                           *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool
+RefineSchedule<DIM>::takesBorderDataFromOwners() const
+{
+   tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+      d_dst_level->getPatchDescriptor();
+   const int num_classes = d_refine_classes->getNumberOfEquivalenceClasses();
+   for (int nc = 0; nc < num_classes; nc++) {
+      const typename xfer::RefineClasses<DIM>::Data& rep_item =
+         d_refine_classes->getClassRepresentative(nc);
+      if (rep_item.d_var_fill_pattern->restrictOverlapsToOwnedData() &&
+          descriptor->getPatchDataFactory(rep_item.d_scratch)->
+             dataLivesOnPatchBorder()) {
+         return(true);
+      }
+   }
+   return(false);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Transactions from periodic images that the level does not list.       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void RefineSchedule<DIM>::constructUnlistedImageTransactions(
+   tbox::Pointer<tbox::Schedule> fine_priority_schedule,
+   tbox::Pointer<tbox::Schedule> coarse_priority_schedule,
+   const hier::BoxList<DIM>& fill_boxes,
+   tbox::Pointer< hier::PatchLevel<DIM> > dst_level,
+   int dst_patch_id,
+   tbox::Pointer< hier::PatchLevel<DIM> > src_level,
+   bool use_time_interpolation)
+{
+   if (d_num_periodic_directions == 0) {
+      return;
+   }
+
+   /*
+    * Unlisted images can lie next to the fill boxes only if the fill boxes
+    * reach the boundary of the domain; skip the box tree query otherwise.
+    */
+   const hier::Box<DIM> search_box(
+      hier::Box<DIM>::grow(fill_boxes.getBoundingBox(),
+                           s_constant_one_intvector));
+   if (src_level->getPhysicalDomain().getBoundingBox().contains(search_box)) {
+      return;
+   }
+
+   hier::BoxList<DIM> uncovered_cells;
+   for (typename hier::BoxList<DIM>::Iterator b(fill_boxes); b; b++) {
+      uncovered_cells.appendItem(
+         hier::Box<DIM>::grow(b(), s_constant_one_intvector));
+   }
+   src_level->getBoxTree()->removeIntersections(uncovered_cells);
+
+   std::vector<int> src_patch_ids;
+   std::vector< hier::IntVector<DIM> > shifts;
+   src_level->findUnlistedPeriodicImages(src_patch_ids, shifts,
+                                         uncovered_cells,
+                                         fill_boxes.getBoundingBox());
+
+   const hier::ProcessorMapping& dst_mapping = dst_level->getProcessorMapping();
+   const hier::ProcessorMapping& src_mapping = src_level->getProcessorMapping();
+   for (std::size_t n = 0; n < src_patch_ids.size(); n++) {
+      if (dst_mapping.isMappingLocal(dst_patch_id) ||
+          src_mapping.isMappingLocal(src_patch_ids[n])) {
+         tbox::List< hier::IntVector<DIM> > image_shift;
+         image_shift.appendItem(shifts[n]);
+         constructScheduleTransactions(fine_priority_schedule,
+                                       coarse_priority_schedule,
+                                       fill_boxes,
+                                       dst_level, dst_patch_id,
+                                       src_level, src_patch_ids[n],
+                                       &image_shift,
+                                       use_time_interpolation);
+      }
+   }
 }
 
 /*
