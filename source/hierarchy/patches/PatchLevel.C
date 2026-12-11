@@ -698,6 +698,45 @@ template<int DIM> void PatchLevel<DIM>::setCoarsenedPatchLevel(
 /*
  * ************************************************************************
  *                                                                        *
+ * Return true if this level's periodic shifts are the fine level's       *
+ * divided by the ratio; otherwise, return false.                         *
+ *                                                                        *
+ * ************************************************************************
+ */
+
+template<int DIM> bool PatchLevel<DIM>::hasCoarsenedPeriodicShiftsOf(
+   const tbox::Pointer<hier::PatchLevel<DIM> > fine_level,
+   const hier::IntVector<DIM>& coarsen_ratio) const
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(!fine_level.isNull());
+#endif
+   if (fine_level->getNumberOfPatches() != d_number_patches) {
+      return(false);
+   }
+   const tbox::Array< tbox::List< IntVector<DIM> > >& fine_shifts =
+      fine_level->getShiftsForLevel();
+
+   for (int p = 0; p < d_number_patches; p++) {
+      if (d_shifts[p].getNumberOfItems() !=
+          fine_shifts[p].getNumberOfItems()) {
+         return(false);
+      }
+      typename tbox::List< IntVector<DIM> >::Iterator shift(d_shifts[p]);
+      typename tbox::List< IntVector<DIM> >::Iterator
+         fine_shift(fine_shifts[p]);
+      for ( ; shift; shift++, fine_shift++) {
+         if (shift() * coarsen_ratio != fine_shift()) {
+            return(false);
+         }
+      }
+   }
+   return(true);
+}
+
+/*
+ * ************************************************************************
+ *                                                                        *
  * Call the geometry routine to create and set boundary boxes, if they    *
  * have not already been created.                                         *
  *                                                                        *

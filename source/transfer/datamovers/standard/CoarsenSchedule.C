@@ -546,7 +546,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
     */
    tbox::Pointer< hier::BoxTree<DIM> > box_tree;
    hier::IntVector<DIM> query_ratio(1);
-   if (temporaryLevelShiftsMatchFineLevel()) {
+   if (d_temp_crse_level->hasCoarsenedPeriodicShiftsOf(
+          d_fine_level, d_ratio_between_levels)) {
       box_tree = d_fine_level->getBoxTree();
       query_ratio = d_ratio_between_levels;
    } else {
@@ -587,41 +588,6 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
    } // loop over destination patches
 
    t_gen_sched_box_tree->stop();
-}
-
-/*
-*************************************************************************
-*                                                                       *
-* Return true if the temporary level's shifts are the fine level's      *
-* divided by the ratio; otherwise, return false.                        *
-*                                                                       *
-*************************************************************************
-*/
-
-template<int DIM>
-bool CoarsenSchedule<DIM>::temporaryLevelShiftsMatchFineLevel() const
-{
-   const tbox::Array< tbox::List< hier::IntVector<DIM> > >& temp_shifts =
-      d_temp_crse_level->getShiftsForLevel();
-   const tbox::Array< tbox::List< hier::IntVector<DIM> > >& fine_shifts =
-      d_fine_level->getShiftsForLevel();
-
-   for (int p = 0; p < fine_shifts.getSize(); p++) {
-      if (temp_shifts[p].getNumberOfItems() !=
-          fine_shifts[p].getNumberOfItems()) {
-         return(false);
-      }
-      typename tbox::List< hier::IntVector<DIM> >::Iterator
-         temp_shift(temp_shifts[p]);
-      typename tbox::List< hier::IntVector<DIM> >::Iterator
-         fine_shift(fine_shifts[p]);
-      for ( ; temp_shift; temp_shift++, fine_shift++) {
-         if (temp_shift() * d_ratio_between_levels != fine_shift()) {
-            return(false);
-         }
-      }
-   }
-   return(true);
 }
 
 /*
