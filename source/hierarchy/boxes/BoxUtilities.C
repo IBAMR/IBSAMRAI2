@@ -518,7 +518,7 @@ template<int DIM> bool BoxUtilities<DIM>::extendBoxToDomainBoundary(
    const IntVector<DIM>& ext_ghosts)
 {
    int id;
-#ifdef DEBUG_CHECK_ASSERTIONSa
+#ifdef DEBUG_CHECK_ASSERTIONS
    TBOX_ASSERT(!domain.isEmpty());
    TBOX_ASSERT(ext_ghosts >= IntVector<DIM>(0));
 #endif

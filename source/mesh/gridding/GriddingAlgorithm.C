@@ -1812,6 +1812,71 @@ template<int DIM> void GriddingAlgorithm<DIM>::findProperNestingData(
    return;
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Stop if a new box has a cell in the proper nesting complement of the  *
+* coarse level.  Every processor has the same boxes and complement, so  *
+* every processor stops with the same message.                          *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::checkNewBoxesNest(
+   const hier::BoxList<DIM>& boxes,
+   const tbox::Pointer< hier::PatchHierarchy<DIM> > hierarchy,
+   const int coarse_level_number) const
+{
+   const hier::BoxTree<DIM>& complement =
+      *d_proper_nesting_complement[coarse_level_number];
+   tbox::Pointer< hier::PatchLevel<DIM> > level =
+      hierarchy->getPatchLevel(coarse_level_number);
+   const hier::BoxList<DIM> domain(level->getPhysicalDomain());
+   const int fine_level_number = coarse_level_number + 1;
+
+   for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+      hier::BoxList<DIM> outside;
+      complement.findOverlapBoxes(outside, b());
+      if (outside.isEmpty()) {
+         continue;
+      }
+      outside.intersectBoxes(b());
+      const hier::Index<DIM> cell = outside.getFirstItem().lower();
+
+      if (!domain.contains(cell)) {
+         TBOX_ERROR(d_object_name << ":  New box " << b() << " on level "
+            << fine_level_number << " (coarse index space) reaches cell "
+            << cell << ", outside the domain, after extension to the "
+            << "domain boundary." << std::endl);
+      }
+
+      hier::BoxList<DIM> missing(hier::Box<DIM>::grow(
+         hier::Box<DIM>(cell, cell),
+         hier::IntVector<DIM>(getProperNestingBuffer(coarse_level_number))));
+      missing.intersectBoxes(domain);
+      level->getBoxTree()->removeIntersections(missing);
+      if (missing.isEmpty() || coarse_level_number == 0) {
+         TBOX_ERROR(d_object_name << ":  New box " << b() << " on level "
+            << fine_level_number << " (coarse index space) reaches cell "
+            << cell << ", outside the proper nesting boxes of level "
+            << coarse_level_number << ", after extension to the domain "
+            << "boundary." << std::endl);
+      }
+
+      TBOX_ERROR(d_object_name << ":  New box " << b() << " on level "
+         << fine_level_number << " (coarse index space) reaches cell "
+         << cell << ", outside the proper nesting boxes of level "
+         << coarse_level_number << ", after extension to the domain "
+         << "boundary.  Level " << coarse_level_number
+         << " does not cover cell " << missing.getFirstItem().lower()
+         << "; tag level " << coarse_level_number - 1
+         << " there, and where level " << coarse_level_number
+         << " does not cover a periodic image of the nesting buffer, or tag "
+         << "level " << coarse_level_number << " farther from the boundary."
+         << std::endl);
+   }
+}
+
 
 
 
@@ -2334,6 +2399,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
           */
 
          t_before_load_balance->start();
+
+         checkNewBoxesNest(box_list, hierarchy, coarse_level_number);
 
          box_list.refine(getRatioToCoarserLevel(fine_level_number));
 
