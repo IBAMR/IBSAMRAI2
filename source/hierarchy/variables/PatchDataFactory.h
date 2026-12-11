@@ -178,6 +178,16 @@ public:
    virtual bool validCopyTo(
       const tbox::Pointer<PatchDataFactory<DIM> >& dst_pdf) const = 0;
 
+   /**
+    * @brief Return true if the patch data that this factory and other
+    * create have the same data type and centering; otherwise, return false.
+    *
+    * Refine and coarsen schedules use this to decide which items can share
+    * overlaps.  The default implementation stops with an error.
+    */
+   virtual bool hasSameDataTypeAndCentering(
+      const PatchDataFactory<DIM>& other) const;
+
    virtual MultiblockDataTranslator<DIM>* getMultiblockDataTranslator();
 
 protected:

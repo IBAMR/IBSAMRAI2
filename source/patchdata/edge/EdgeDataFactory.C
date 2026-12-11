@@ -20,6 +20,8 @@
 #include "OuteredgeDataFactory.h"
 #include "Patch.h"
 
+#include <typeinfo>
+
 
 #ifdef DEBUG_NO_INLINE
 #include "EdgeDataFactory.I"
@@ -178,6 +180,20 @@ bool EdgeDataFactory<DIM,TYPE>::validCopyTo(
    return(valid_copy);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory class.                                            *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM, class TYPE>
+bool EdgeDataFactory<DIM,TYPE>::hasSameDataTypeAndCentering(
+   const hier::PatchDataFactory<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
+}
 
 }
 }

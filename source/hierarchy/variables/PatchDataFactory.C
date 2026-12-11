@@ -12,6 +12,8 @@
 
 #include "PatchDataFactory.h"
 
+#include "tbox/Utilities.h"
+
 #ifdef DEBUG_NO_INLINE
 #include "PatchDataFactory.I"
 #endif
@@ -37,6 +39,25 @@ MultiblockDataTranslator<DIM>*
 PatchDataFactory<DIM>::getMultiblockDataTranslator()
 {
    return (MultiblockDataTranslator<DIM>*) NULL;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* A concrete factory class must override this function.                 *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool PatchDataFactory<DIM>::hasSameDataTypeAndCentering(
+   const PatchDataFactory<DIM>& other) const
+{
+   NULL_USE(other);
+   TBOX_ERROR("PatchDataFactory<DIM>::hasSameDataTypeAndCentering():  "
+              << "the concrete\npatch data factory class must override"
+              << " this function." << std::endl);
+   return(false);
 }
 
 

@@ -135,6 +135,13 @@ public:
       const tbox::Pointer< hier::PatchDataFactory<DIM> >& dst_pdf) const;   
 
    /**
+    * Return true if other has the same class as this factory; otherwise,
+    * return false.
+    */
+   bool hasSameDataTypeAndCentering(
+      const hier::PatchDataFactory<DIM>& other) const;
+
+   /**
     * Return pointer to a multiblock data translator
     */
    hier::MultiblockDataTranslator<DIM>* getMultiblockDataTranslator();
