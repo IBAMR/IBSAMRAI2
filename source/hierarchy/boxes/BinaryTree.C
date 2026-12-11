@@ -421,23 +421,27 @@ template<int DIM> void BinaryTree<DIM>::buildParticipatingCommunicator(
       } else {
          in_new_group[i] = false;
       } 
+   }
 
-      int root = findRoot();
-      int new_root = -1;
-      for (int m=0; m<old_np; ++m) {
-         world_id = world_ranks[m];
-         if (world_id == root) {
-            new_root = m;
-         }
+   /*
+    * ensure the root processor is in the new group!  The old group
+    * must contain it.
+    */
+   int root = findRoot();
+   int new_root = -1;
+   for (int m=0; m<old_np; ++m) {
+      if (world_ranks[m] == root) {
+         new_root = m;
       }
-
-      /*
-       * ensure the root processor is in the new group!
-       */
-      if (! in_new_group[new_root]) {
-         in_new_group[new_root] = true;
-         ++new_np;
-      }
+   }
+   if (new_root == -1) {
+      TBOX_ERROR("BinaryTree<DIM>::buildParticipatingCommunicator() error"
+                 << "\n The root processor " << root
+                 << " is not in old_comm." << std::endl);
+   }
+   if (! in_new_group[new_root]) {
+      in_new_group[new_root] = true;
+      ++new_np;
    }
 
    /*
