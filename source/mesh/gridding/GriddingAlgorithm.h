@@ -705,8 +705,9 @@ private:
     * coarse index space, by merging or trimming overlapping boxes.  Merged
     * boxes add only cells of nesting_domain and tagged_level.  Trims leave
     * no box narrower than min_width.  No new box needs extension by
-    * extend_width to the boundary of physical_domain.  Stop if neither
-    * works.
+    * extend_width to the boundary of physical_domain.  A merge less
+    * efficient than the combine efficiency is used only if no trim works.
+    * Stop if neither works.
     */
    void resolveOverlappingBoxes(
       hier::BoxList<DIM>& boxes,
@@ -869,6 +870,17 @@ private:
       // Scratch space for findOverlaps().
       mutable tbox::Array<int> d_found;
    };
+
+   /*
+    * Remove the boxes of group from search, replace the box on top of
+    * stack by merged, and record the stack position of merged.
+    */
+   static void replaceByMerged(
+      BoxSearch& search,
+      const std::vector<int>& group,
+      const hier::Box<DIM>& merged,
+      std::vector<int>& stack,
+      std::vector<int>& position);
 
    /*
     * Return the boxes of array with box a replaced by replacement and the
