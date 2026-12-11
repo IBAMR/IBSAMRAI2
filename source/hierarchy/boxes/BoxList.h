@@ -152,12 +152,11 @@ public:
    /**
     * Combine any boxes in the list which may be coalesced.  Two boxes
     * may be coalesced if their union is a box (recall that boxes are not
-    * closed under index set unions).  Empty boxes on the list are removed 
-    * during this process.  Note that this is potentially an expensive 
-    * calculation (e.g., it will require \f$(N-1)!\f$ box comparisons for a box
-    * list with \f$N\f$ boxes in the worst possible case).  So this routine 
-    * should be used sparingly.  Also note that this routine is different 
-    * than simplifyBoxes() since it does not produce a canonical ordering.  
+    * closed under index set unions).  Empty boxes on the list are removed
+    * first.  This takes at most \f$O(N^2)\f$ box comparisons for a list
+    * with \f$N\f$ boxes, and is close to linear for box lists from
+    * gridding.  Also note that this routine is different than
+    * simplifyBoxes() since it does not produce a canonical ordering.
     * In particular, this routine processes the boxes in the order in which 
     * they appear on the list, rather than attempting to coalesce boxes 
     * along specific coordinate directions before others. 
