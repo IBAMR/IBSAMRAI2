@@ -20,6 +20,8 @@
 #include "Patch.h"
 #include "FaceDataFactory.h"
 
+#include <typeinfo>
+
 
 #ifdef DEBUG_NO_INLINE
 #include "OuterfaceDataFactory.I"
@@ -168,6 +170,21 @@ bool OuterfaceDataFactory<DIM,TYPE>::validCopyTo(
    }
 
    return(valid_copy);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory class.                                            *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM, class TYPE>
+bool OuterfaceDataFactory<DIM,TYPE>::hasSameDataTypeAndCentering(
+   const hier::PatchDataFactory<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
 }
 
 }

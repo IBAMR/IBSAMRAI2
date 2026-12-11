@@ -116,8 +116,9 @@ tbox::Pointer< hier::BoxOverlap<DIM> > OutersideGeometry<DIM>::doOverlap(
 
    // Perform a quick-and-dirty intersection to see if the boxes might overlap
 
-   const hier::Box<DIM> src_box =
-      hier::Box<DIM>::grow(src_geometry.d_box, src_geometry.d_ghosts) * src_mask;
+   const hier::Box<DIM> src_ghost_box =
+      hier::Box<DIM>::grow(src_geometry.getBox(), src_geometry.getGhosts());
+   const hier::Box<DIM> src_box = src_ghost_box * src_mask;
    const hier::Box<DIM> src_shift =
       hier::Box<DIM>::shift(src_box, src_offset);
    const hier::Box<DIM> dst_ghost =
@@ -131,6 +132,10 @@ tbox::Pointer< hier::BoxOverlap<DIM> > OutersideGeometry<DIM>::doOverlap(
    if (!quick_check.empty()) {
 
       const hier::Box<DIM> mask_shift = hier::Box<DIM>::shift(src_mask, src_offset);
+
+      // The source data live on the boundary of src_ghost_box, not of src_box.
+      const hier::Box<DIM> src_outer_shift =
+         hier::Box<DIM>::shift(src_ghost_box, src_offset);
 
       for (int d = 0; d < DIM; d++) {
 
@@ -146,12 +151,14 @@ tbox::Pointer< hier::BoxOverlap<DIM> > OutersideGeometry<DIM>::doOverlap(
          if (!together.empty()) {
 
             // Add lower side intersection (if any) to the box list
-            hier::Box<DIM> low_side = src_side;
+            const hier::Box<DIM> src_outer_side =
+               SideGeometry<DIM>::toSideBox(src_outer_shift, d);
+            hier::Box<DIM> low_side = src_outer_side;
             low_side.upper(d) = low_side.lower(d); //+ghosts;
             dst_boxes[d].unionBoxes(low_side * msk_side * dst_side);
 
             // Add upper side intersection (if any) to the box list
-            hier::Box<DIM> hig_side = src_side;
+            hier::Box<DIM> hig_side = src_outer_side;
             hig_side.lower(d) = hig_side.upper(d); //-ghosts;
             dst_boxes[d].unionBoxes(hig_side * msk_side * dst_side);
 
