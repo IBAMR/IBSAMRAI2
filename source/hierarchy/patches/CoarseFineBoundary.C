@@ -12,6 +12,9 @@
 
 #include "CoarseFineBoundary.h"
 
+#include <algorithm>
+#include <vector>
+
 
 namespace SAMRAI {
     namespace hier {
@@ -135,63 +138,95 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
    }
 
    /*
-    * The periodic adjusted domain is a (modified) copy of the
-    * domain (for the periodic case).  The periodic adjusted
-    * level is a (modified) copy of the level boxes (for the
-    * periodic case).
-    */
-   BoxArray<DIM> periodic_adjusted_phys_domain(level0.getBoxes());
-   BoxArray<DIM> periodic_adjusted_level_domain(level.getBoxes());
-
-   /*
-    * Add to periodic_adjusted_domain the continuation of the
-    * level across periodic boundaries.
-    */
-   if ( is_periodic ) {
-      addPeriodicImageBoxes(periodic_adjusted_phys_domain,
-                            level0.getShiftsForLevel());
-
-      addPeriodicImageBoxes(periodic_adjusted_level_domain,
-                            level.getShiftsForLevel());
-   }
-
-   periodic_adjusted_phys_domain.refine(ratio);
-
-   /*
-    * Here we add some boxes outside of non-periodic boundaries to the
-    * adjusted level.  For each patch that touches a regular boundary,
-    * grow the patch box and any periodic images of the patch box by
-    * the max ghost width.  Remove intersections with the periodic
-    * adjusted physical domain.  Add what remains to the adjusted level.
+    * Boundary boxes are computed for local patches only, so use only the
+    * boxes that intersect a local patch box grown by max(1, max_ghost_width).
+    * The others do not change those boundary boxes.
     *
-    * This will ensure that ensuing call to create boundary boxes will not
-    * create boundary boxes at the locations where the level touches a
-    * non-periodic physical boundary, but only where there is a coarse-fine
-    * interface in the domain interior (A periodic boundary is considered
-    * part of the domain interior for this purpose).
+    * A patch box or image grown by max_ghost_width can meet such a box
+    * only if it meets the local patch box grown by max(1, max_ghost_width)
+    * + max_ghost_width.  The level's BoxTree contains the periodic images, so
+    * one query per local patch finds every candidate patch.  The candidates
+    * are used in increasing order, as the loops over all patches did.
     */
+   const IntVector<DIM> local_growth(
+      IntVector<DIM>::max(IntVector<DIM>(1), max_ghost_width));
+   const tbox::Pointer< BoxTree<DIM> > level_tree = level.getBoxTree();
+   BoxList<DIM> local_boxes;
+   std::vector<int> candidates;
+   tbox::Array<int> found;
+   for (typename PatchLevel<DIM>::Iterator ip(&level); ip; ip++) {
+      const Box<DIM>& patch_box = level.getBoxForPatch(ip());
+      local_boxes.appendItem(Box<DIM>::grow(patch_box, local_growth));
+      level_tree->findOverlapIndices(
+         found, Box<DIM>::grow(patch_box, local_growth + max_ghost_width));
+      for (int i = 0; i < found.getSize(); i++) {
+         candidates.push_back(found[i]);
+      }
+   }
+   std::sort(candidates.begin(), candidates.end());
+   candidates.erase(std::unique(candidates.begin(), candidates.end()),
+                    candidates.end());
+   const BoxArray<DIM> grown_local_boxes(local_boxes);
+   const BoxTree<DIM> local_tree(grown_local_boxes);
 
-   BoxList<DIM> adjusted_level_domain_list(periodic_adjusted_level_domain);
+   /*
+    * The adjusted level domain is the level boxes, their periodic images,
+    * and, for each patch that touches a regular boundary, the patch box and
+    * its images grown by max_ghost_width, minus the physical domain.  The
+    * last prevents boundary boxes on non-periodic physical boundaries.  A
+    * periodic boundary counts as domain interior here.
+    */
+   BoxList<DIM> adjusted_level_domain_list;
    const tbox::Array< tbox::List< IntVector<DIM> > >& shifts =
       level.getShiftsForLevel();
 
-   int num_patches = level.getNumberOfPatches();
-   for (int p = 0; p < num_patches; p++) {
+   const int num_candidates = static_cast<int>(candidates.size());
+   for (int c = 0; c < num_candidates; c++) {
+      const Box<DIM>& patch_box = level.getBoxForPatch(candidates[c]);
+      local_tree.findOverlapIndices(found, patch_box);
+      if (found.getSize() > 0) {
+         adjusted_level_domain_list.appendItem(patch_box);
+      }
+   }
+   if ( is_periodic ) {
+      for (int c = 0; c < num_candidates; c++) {
+         const int p = candidates[c];
+         for (typename tbox::List< IntVector<DIM> >::Iterator sh(shifts[p]);
+              sh; sh++) {
+            const Box<DIM> image(Box<DIM>::shift(level.getBoxForPatch(p),
+                                                 sh()));
+            local_tree.findOverlapIndices(found, image);
+            if (found.getSize() > 0) {
+               adjusted_level_domain_list.appendItem(image);
+            }
+         }
+      }
+   }
+
+   for (int c = 0; c < num_candidates; c++) {
+      const int p = candidates[c];
       if (level.patchTouchesRegularBoundary(p)) {
          const Box<DIM>& patch_box = level.getBoxForPatch(p);
 
+         // The images of the patch box first, then the box itself.
+         tbox::List< Box<DIM> > boxes;
          for (typename tbox::List< IntVector<DIM> >::Iterator sh(shifts[p]);
               sh; sh++) {
-            BoxList<DIM> shift_boxes(Box<DIM>::shift(patch_box, sh()));
-            shift_boxes.grow(max_ghost_width);
-            shift_boxes.removeIntersections(periodic_adjusted_phys_domain);
-            adjusted_level_domain_list.unionBoxes(shift_boxes);
+            boxes.appendItem(Box<DIM>::shift(patch_box, sh()));
          }
+         boxes.appendItem(patch_box);
 
-         BoxList<DIM> no_shift_boxes(patch_box);
-         no_shift_boxes.grow(max_ghost_width);
-         no_shift_boxes.removeIntersections(periodic_adjusted_phys_domain);
-         adjusted_level_domain_list.unionBoxes(no_shift_boxes);
+         for (typename tbox::List< Box<DIM> >::Iterator b(boxes); b; b++) {
+            const Box<DIM> grown(Box<DIM>::grow(b(), max_ghost_width));
+            local_tree.findOverlapIndices(found, grown);
+            if (found.getSize() > 0) {
+               appendBoxesOutsideDomain(adjusted_level_domain_list,
+                                        grown,
+                                        level0,
+                                        ratio,
+                                        local_tree);
+            }
+         }
       }
 
    }
@@ -220,7 +255,7 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
     * them differently from regular boundaries.  State that all boundaries
     * are non-periodic boundaries.
     *
-    * Send the periodic-adjusted level boxes as the domain for the
+    * Send the adjusted level domain as the domain for the
     * remove-intersection-with-domain operation.  This causes that
     * operation to remove non-coarse-fine (that is, fine-fine) boxes
     * along the periodic boundaries, leaving the coarse-fine boundary
@@ -241,6 +276,64 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
       adjusted_level_domain,
       do_all_patches);
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Append the parts of box outside the physical domain near local boxes. *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void CoarseFineBoundary<DIM>::appendBoxesOutsideDomain(
+   BoxList<DIM>& list,
+   const Box<DIM>& box,
+   const PatchLevel<DIM>& level0,
+   const IntVector<DIM>& ratio,
+   const BoxTree<DIM>& local_tree)
+{
+   /*
+    * The physical domain is the level 0 boxes, then their periodic images,
+    * refined to this level.  Removing only the domain boxes that intersect
+    * box, in that order, gives the same parts in the same order as removing
+    * the whole domain.  The level 0 BoxTree contains the images and returns
+    * increasing patch numbers.
+    */
+   tbox::Array<int> patches;
+   level0.getBoxTree()->findOverlapIndices(patches,
+                                           Box<DIM>::coarsen(box, ratio));
+   const int num_patches = patches.getSize();
+
+   const tbox::Array< tbox::List< IntVector<DIM> > >& shifts =
+      level0.getShiftsForLevel();
+   BoxList<DIM> outside(box);
+   for (int i = 0; i < num_patches; i++) {
+      const Box<DIM> domain_box(
+         Box<DIM>::refine(level0.getBoxForPatch(patches[i]), ratio));
+      if (domain_box.intersects(box)) {
+         outside.removeIntersections(domain_box);
+      }
+   }
+   for (int i = 0; i < num_patches; i++) {
+      const int q = patches[i];
+      for (typename tbox::List< IntVector<DIM> >::Iterator sh(shifts[q]);
+           sh; sh++) {
+         const Box<DIM> domain_box(
+            Box<DIM>::refine(Box<DIM>::shift(level0.getBoxForPatch(q), sh()),
+                             ratio));
+         if (domain_box.intersects(box)) {
+            outside.removeIntersections(domain_box);
+         }
+      }
+   }
+   tbox::Array<int> found;
+   for (typename BoxList<DIM>::Iterator b(outside); b; b++) {
+      local_tree.findOverlapIndices(found, b());
+      if (found.getSize() > 0) {
+         list.appendItem(b());
+      }
+   }
 }
 
 template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
@@ -397,51 +490,6 @@ template<int DIM> void CoarseFineBoundary<DIM>::computeFromLevel(
       }
    }
 
-}
-
-template<int DIM> void CoarseFineBoundary<DIM>::addPeriodicImageBoxes(
-   BoxArray<DIM>& boxes,
-   const tbox::Array<tbox::List<IntVector<DIM> > >& shifts)
-{
-#ifdef DEBUG_CHECK_ASSERTIONS
-   TBOX_ASSERT( shifts.size() == boxes.getNumberOfBoxes() );
-#endif
-   int current_size = boxes.getNumberOfBoxes();
-
-   int ip;
-   /*
-    * Count number of boxes that must be added to boxes.
-    * And resize boxes accordingly before adding the
-    * periodic images to it.
-    */
-   int new_size = current_size;
-   for ( ip=0; ip<current_size; ++ip ) {
-      new_size += shifts[ip].getNumberOfItems();
-   }
-   boxes.resizeBoxArray( new_size );
-
-   /*
-    * For all the possible shifts of all patches,
-    * compute the shifted box and add it to boxes.
-    * This completes the addition of images boxes.
-    */
-   const int old_size = current_size;
-
-   for ( ip=0; ip<old_size; ++ip ) {
-      const Box<DIM>& unshifted_box = boxes[ip];
-      const tbox::List< IntVector<DIM> >& shifts_list = shifts[ip];
-      if ( ! shifts_list.isEmpty() ) {
-         typename tbox::List< IntVector<DIM> >::Iterator sh;
-         for ( sh = shifts_list.listStart(); sh; sh++ ) {
-            Box<DIM> shifted_box(unshifted_box);
-            shifted_box.shift( (*sh) );
-            boxes[current_size++] = shifted_box;
-         }
-      }
-   }
-#ifdef DEBUG_CHECK_ASSERTIONS
-   TBOX_ASSERT( current_size == new_size );
-#endif
 }
 
 template<int DIM> void CoarseFineBoundary<DIM>::clear(const int block_number) {
