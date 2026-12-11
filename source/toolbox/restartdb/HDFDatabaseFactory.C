@@ -10,6 +10,8 @@
 #include "tbox/HDFDatabaseFactory.h"
 #include "tbox/HDFDatabase.h"
 
+#ifdef HAVE_HDF5
+
 namespace SAMRAI {
    namespace tbox {
 
@@ -23,3 +25,5 @@ Pointer<Database> HDFDatabaseFactory::allocate(const std::string& name) {
 
 }
 }
+
+#endif
