@@ -16,6 +16,8 @@
 #include "BoxComm.h"
 #include "tbox/Utilities.h"
 
+#include <algorithm>
+
 #ifdef DEBUG_NO_INLINE
 #include "BinaryTree.I"
 #endif
@@ -35,57 +37,16 @@ namespace SAMRAI {
 
 template<int DIM>  BinaryTree<DIM>::BinaryTree(const ProcessorMapping &mapping, 
                                    const BoxArray<DIM> &boxes)
-: d_mapping(mapping)
+: d_mapping(mapping),
+  d_box_tree(boxes),
+  d_have_participants(false)
 {
    d_root = 0;
 
    int number_of_nodes = tbox::SAMRAI_MPI::getNodes();
-   int number_of_boxes = boxes.getNumberOfBoxes();
    d_myid = tbox::SAMRAI_MPI::getRank();
 
    d_descendants.resizeArray(number_of_nodes);
-
-   /*
-    * 
-    */
-   d_first.resizeArray(number_of_nodes+1);
-   d_boxes.resizeArray(number_of_boxes);
-
-   /*
-    * Construct d_boxes so that all boxes belonging to a processor
-    * are contiguous: the boxes belonging to processor j will
-    * be located in d_boxes[d_first[j]] through d_boxes[d_first[j+1]]-1.
-    */
-
-   //zero the array
-   int k;
-   for (k=0; k<number_of_nodes+1; ++k) {
-     d_first[k] = 0;
-   }
-
-   //count the number of boxes local to each processor
-   for (k=0; k<number_of_boxes; ++k) {
-      int owner = mapping.getProcessorAssignment(k);
-      d_first[owner+1] += 1;
-   }
-
-   //prefix-sum to find where the boxes for each processor start
-   for (k=1; k<number_of_nodes+1; ++k) {
-      d_first[k] += d_first[k-1];
-   }
-
-   //put the boxes where they belong
-   for (k=0; k<number_of_boxes; ++k) {
-      int owner = mapping.getProcessorAssignment(k);
-      d_boxes[ d_first[owner]  ] = boxes[k];
-      d_first[owner] += 1;
-   }
-
-   //finally, shift entries in d_first to the right
-   for (k=number_of_nodes; k>0; --k) {
-     d_first[k] = d_first[k-1]; 
-   }
-   d_first[k] = 0;
 
    /*
     * build the binary tree
@@ -147,6 +108,7 @@ template<int DIM> int BinaryTree<DIM>::findParticipatingAnscestor(const Box<DIM>
 template<int DIM> void BinaryTree<DIM>::findParticipatingDescendants(const Box<DIM> &box,
                                                     tbox::Array<int> &id_out)
 {
+   findParticipants(box);
    d_descendants_len = 0;
 
    //perform recursive pre-order computation on left child, if s/he exists
@@ -171,6 +133,8 @@ template<int DIM> void BinaryTree<DIM>::findParticipatingDescendants(const Box<D
 /*
 **********************************************************************
 *
+* Pre-order search for participating descendants, skipping subtrees
+* without participants.
 *
 **********************************************************************
 */
@@ -180,6 +144,11 @@ template<int DIM> void BinaryTree<DIM>::preorderComputation(int node_id, const B
 {
    if (participates(node_id, box)) {
       d_descendants[d_descendants_len++] = node_id;
+      return;
+   }
+
+   if (!std::binary_search(d_participants_and_ancestors.begin(),
+                           d_participants_and_ancestors.end(), node_id)) {
       return;
    }
 
@@ -210,12 +179,54 @@ template<int DIM> bool BinaryTree<DIM>::participates(int node_id, const Box<DIM>
      return true;
    }
 
-   for (int i=d_first[node_id]; i<d_first[node_id+1]; ++i) {
-      if (d_boxes[i].intersects(box)) {
-         return true;
+   findParticipants(box);
+   return std::binary_search(d_participants.begin(), d_participants.end(),
+                             node_id);
+}
+
+/*
+**********************************************************************
+*
+* Find the participants of a box, keeping those of the last box.
+*
+**********************************************************************
+*/
+
+template<int DIM> void BinaryTree<DIM>::findParticipants(const Box<DIM> &box)
+{
+   if (d_have_participants && box == d_participants_box) {
+      return;
+   }
+
+   tbox::Array<int> indices;
+   d_box_tree.findOverlapIndices(indices, box);
+   d_participants.clear();
+   for (int i=0; i<indices.getSize(); ++i) {
+      d_participants.push_back(d_mapping.getProcessorAssignment(indices[i]));
+   }
+   std::sort(d_participants.begin(), d_participants.end());
+   d_participants.erase(
+      std::unique(d_participants.begin(), d_participants.end()),
+      d_participants.end());
+
+   d_participants_and_ancestors.clear();
+   for (std::size_t p=0; p<d_participants.size(); ++p) {
+      int node = d_participants[p];
+      d_participants_and_ancestors.push_back(node);
+      while (node != findRoot()) {
+         node = findParent(node);
+         d_participants_and_ancestors.push_back(node);
       }
    }
-   return false;
+   std::sort(d_participants_and_ancestors.begin(),
+             d_participants_and_ancestors.end());
+   d_participants_and_ancestors.erase(
+      std::unique(d_participants_and_ancestors.begin(),
+                  d_participants_and_ancestors.end()),
+      d_participants_and_ancestors.end());
+
+   d_participants_box = box;
+   d_have_participants = true;
 }
 
 /*
@@ -406,6 +417,17 @@ template<int DIM> void BinaryTree<DIM>::buildParticipatingCommunicator(
                              world_group, world_ranks);
 
    /*
+    * find the rank of the root processor in the old group.
+    */
+   int root = findRoot();
+   int new_root = -1;
+   for (int m=0; m<old_np; ++m) {
+      if (world_ranks[m] == root) {
+         new_root = m;
+      }
+   }
+
+   /*
     * for each processor in the old group, determine if
     * if should be in the new group.
     */
@@ -421,15 +443,6 @@ template<int DIM> void BinaryTree<DIM>::buildParticipatingCommunicator(
       } else {
          in_new_group[i] = false;
       } 
-
-      int root = findRoot();
-      int new_root = -1;
-      for (int m=0; m<old_np; ++m) {
-         world_id = world_ranks[m];
-         if (world_id == root) {
-            new_root = m;
-         }
-      }
 
       /*
        * ensure the root processor is in the new group!
