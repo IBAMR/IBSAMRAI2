@@ -408,6 +408,22 @@ public:
       const hier::ProcessorMapping& override_mapping = 0);
 
    /*!
+    * Make the ghost width of the data used to buffer tags at least
+    * tag_buffer, so that buffering by up to tag_buffer cells sees every
+    * tag of the level within tag_buffer cells of a patch, whatever the
+    * patch layout.  Call this with the largest tag buffer that will be
+    * passed to makeFinerLevel() or regridAllFinerLevels(), before the
+    * coarsest level of any hierarchy is made: the grid geometry does not
+    * allow the largest ghost width to grow once a level exists.
+    *
+    * Without this call, the ghost width is 1.  A larger tag buffer then
+    * buffers only the tags within the ghost width of each patch, and a
+    * warning is printed once.
+    */
+   void resetTagBufferingData(
+      const int tag_buffer);
+
+   /*!
     * This routine attempts to create a new level in an AMR patch hierarchy
     * finer than the finest level currently residing in the hierarchy.
     * It will select cells for refinement on the finest level and construct
@@ -757,6 +773,15 @@ private:
       bool& remove_old_fine_level);
 
    /*
+    * Make the buffered tag fill algorithm of this object use the shared
+    * buffered tag data index, which resetTagBufferingData() may have
+    * changed through another object, and warn once if tag_buffer is
+    * wider than the ghost width of that data.
+    */
+   void checkTagBufferingData(
+      const int tag_buffer);
+
+   /*
     * Given a hierarchy and a level number, determine an array of boxes from
     * which a refinement of the level may be constructed.   It is assumed
     * that the integer tags that identify cells for refinement have been set
@@ -1062,6 +1087,8 @@ private:
    static int s_instance_counter;
    static int s_tag_indx;
    static int s_buf_tag_indx;
+   static int s_buf_tag_ghost_width;
+   static bool s_warned_about_tag_buffer;
 
    /*
     * The object name is used for error reporting and accessing
