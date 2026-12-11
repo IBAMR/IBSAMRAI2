@@ -535,7 +535,23 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
 {
    t_gen_sched_box_tree->start();
 
-   tbox::Pointer< hier::BoxTree<DIM> > box_tree = d_temp_crse_level->getBoxTree();
+   /*
+    * Temporary level patch p is fine level patch p coarsened by the ratio
+    * between the levels, with the same owner.  A coarsened non-empty fine
+    * box meets a box exactly when the fine box meets that box refined by
+    * the ratio, so querying the fine level's cached tree with refined boxes
+    * finds the same patches as a tree of the temporary level.  Periodic
+    * images correspond as well when the shifts do; otherwise, use the
+    * temporary level's tree.
+    */
+   tbox::Pointer< hier::BoxTree<DIM> > box_tree;
+   hier::IntVector<DIM> query_ratio(1);
+   if (temporaryLevelShiftsMatchFineLevel()) {
+      box_tree = d_fine_level->getBoxTree();
+      query_ratio = d_ratio_between_levels;
+   } else {
+      box_tree = d_temp_crse_level->getBoxTree();
+   }
 
    hier::IntVector<DIM> dst_growth = getMaxGhostsToGrow();
 
@@ -548,14 +564,14 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
       dst_box_plus_ghosts.grow(dst_growth);
+      const hier::Box<DIM> query_box =
+         hier::Box<DIM>::refine(dst_box_plus_ghosts, query_ratio);
 
       tbox::Array<int> src_nabor_indices;
       if (dst_mapping.isMappingLocal(dp)) {
-         box_tree->findOverlapIndices(
-            src_nabor_indices, dst_box_plus_ghosts);
+         box_tree->findOverlapIndices(src_nabor_indices, query_box);
       } else {
-         box_tree->findLocalOverlapIndices(
-            src_nabor_indices, dst_box_plus_ghosts);
+         box_tree->findLocalOverlapIndices(src_nabor_indices, query_box);
       }
 
       int src_len = src_nabor_indices.getSize();
@@ -571,6 +587,41 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
    } // loop over destination patches
 
    t_gen_sched_box_tree->stop();
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Return true if the temporary level's shifts are the fine level's      *
+* divided by the ratio; otherwise, return false.                        *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool CoarsenSchedule<DIM>::temporaryLevelShiftsMatchFineLevel() const
+{
+   const tbox::Array< tbox::List< hier::IntVector<DIM> > >& temp_shifts =
+      d_temp_crse_level->getShiftsForLevel();
+   const tbox::Array< tbox::List< hier::IntVector<DIM> > >& fine_shifts =
+      d_fine_level->getShiftsForLevel();
+
+   for (int p = 0; p < fine_shifts.getSize(); p++) {
+      if (temp_shifts[p].getNumberOfItems() !=
+          fine_shifts[p].getNumberOfItems()) {
+         return(false);
+      }
+      typename tbox::List< hier::IntVector<DIM> >::Iterator
+         temp_shift(temp_shifts[p]);
+      typename tbox::List< hier::IntVector<DIM> >::Iterator
+         fine_shift(fine_shifts[p]);
+      for ( ; temp_shift; temp_shift++, fine_shift++) {
+         if (temp_shift() * d_ratio_between_levels != fine_shift()) {
+            return(false);
+         }
+      }
+   }
+   return(true);
 }
 
 /*
