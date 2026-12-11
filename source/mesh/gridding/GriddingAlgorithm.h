@@ -20,6 +20,7 @@
 #include "BoxArray.h"
 #include "BoxIOUtility.h"
 #include "BoxList.h"
+#include "BoxTree.h"
 #include "IntVector.h"
 #include "PatchHierarchy.h"
 #include "PatchLevel.h"
@@ -641,6 +642,45 @@ private:
       const int index,
       const hier::BoxArray<DIM>& boxes,
       const bool interior_only = true) const;
+
+   /*
+    * Same as above, but the boxes are finer than the level by the given
+    * ratio, and tags are set where the boxes coarsened by the ratio meet
+    * the level.  The tree contains the fine boxes and may contain periodic
+    * images of them; a box found only through an image has an empty
+    * intersection with the tag box and sets no tags.
+    */
+   void setTagsOnLevel(
+      const int tag_value,
+      const tbox::Pointer< hier::PatchLevel<DIM> > level,
+      const int index,
+      const hier::BoxArray<DIM>& fine_boxes,
+      const hier::BoxTree<DIM>& fine_box_tree,
+      const hier::IntVector<DIM>& ratio,
+      const bool interior_only = true) const;
+
+   /*
+    * Set tags as the overload above does, for callers that already time
+    * the call.  Each patch queries the tree with its tag box refined by
+    * the ratio instead of testing every box.  Every box sets the same
+    * value, so the order of the boxes found does not matter.
+    */
+   void setTagsFromBoxTree(
+      const int tag_value,
+      const tbox::Pointer< hier::PatchLevel<DIM> > level,
+      const int index,
+      const hier::BoxArray<DIM>& fine_boxes,
+      const hier::BoxTree<DIM>& fine_box_tree,
+      const hier::IntVector<DIM>& ratio,
+      const bool interior_only) const;
+
+   /*
+    * Set the tags on the interior of each local patch to the false tag.
+    * Each patch box is one of the level's boxes, so this gives the same
+    * tags as setTagsOnLevel() with them.
+    */
+   void setFalseTagsOnLevel(
+      const tbox::Pointer< hier::PatchLevel<DIM> > level) const;
 
    /*
     * Buffer each integer tag on patch level matching given tag value
