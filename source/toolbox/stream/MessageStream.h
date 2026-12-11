@@ -253,6 +253,12 @@ public:
 private:
    void *getPointerAndAdvanceCursor(const int bytes);
 
+   /*
+    * Advance the cursor to the next multiple of alignment bytes, zeroing
+    * the bytes skipped.
+    */
+   void alignCursor(const int alignment);
+
    int d_current_size;
    int d_buffer_index;
    int d_use_xdr;
