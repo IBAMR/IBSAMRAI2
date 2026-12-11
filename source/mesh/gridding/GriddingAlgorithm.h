@@ -20,6 +20,7 @@
 #include "BoxArray.h"
 #include "BoxIOUtility.h"
 #include "BoxList.h"
+#include "BoxTree.h"
 #include "IntVector.h"
 #include "PatchHierarchy.h"
 #include "PatchLevel.h"
@@ -35,6 +36,7 @@
 #include <string>
 #define included_String
 #endif
+#include <vector>
 #include "tbox/Timer.h"
 #include "RefineAlgorithm.h"
 #include "RefineSchedule.h"
@@ -194,11 +196,14 @@ namespace SAMRAI {
  *       lets smaller patches through.
  *
  *    - \b    allow_patches_smaller_than_minimum_size_to_prevent_overlaps
- *       In order to enforce minimum patch size restrictions, boxes may be
- *       grown in gridding operations.  This may in turn lead to overlaps
- *       created between boxes. If overlaps are undesirable and you are
- *       willing to relax the minimum size constraints, set this parameter
- *       true.  By default, it is false.
+ *       If true, grow boxes to the minimum patch size only in periodic
+ *       directions.  Otherwise boxes are grown around the other new boxes
+ *       where possible, and the remaining overlaps are removed.  This can
+ *       leave patches smaller than the minimum size.  A box that overlapped
+ *       another is left no narrower than the maximum ghost width, or
+ *       gridding stops.  A box that the proper nesting boxes make narrower
+ *       and that overlaps no other box is not widened.  By default, it is
+ *       false.
  *
  *    - \b    check_nonrefined_tags
  *       How to resolve user-specified tags that violates proper nesting.
@@ -227,9 +232,8 @@ namespace SAMRAI {
  *       exception).
  *       The default is 'i'.  The check for overlapping patches may be
  *       expensive, so the use of 'w' and 'e' is recommended only for debugging
- *       purposes.  To prevent the creation of any levels with overlapping 
- *       patches, see the input flag
- *       "allow_patches_smaller_than_minimum_size_to_prevent_overlaps" 
+ *       purposes.  Generated patches do not overlap, so the check finds
+ *       overlaps only among user-supplied boxes.
  *
  *    - \b    keep_unchanged_levels
  *       If true, a regrid keeps an existing level, the same PatchLevel object
@@ -697,6 +701,186 @@ private:
       const int coarse_level_number ) const;
 
    /*
+    * Remove overlaps among the new boxes of level fine_level_number, in the
+    * coarse index space, by merging or trimming overlapping boxes.  Merged
+    * boxes add only cells of nesting_domain and tagged_level.  Trims leave
+    * no box narrower than min_width.  No new box needs extension by
+    * extend_width to the boundary of physical_domain.  Stop if neither
+    * works.
+    */
+   void resolveOverlappingBoxes(
+      hier::BoxList<DIM>& boxes,
+      const hier::BoxList<DIM>& nesting_domain,
+      const hier::BoxTree<DIM>& tagged_level,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& min_width,
+      const hier::IntVector<DIM>& extend_width,
+      const int fine_level_number) const;
+
+   /*
+    * Grow each box smaller than min_size to min_size where possible,
+    * within nesting_domain and without entering the other boxes.  A box
+    * that this leaves narrower than min_width is cut together with a
+    * neighbor by retileWithNeighbor() where possible, and otherwise grown
+    * within nesting_domain alone, which can make it overlap another box.
+    */
+   static void growBoxesAroundOtherBoxes(
+      hier::BoxList<DIM>& boxes,
+      const hier::BoxList<DIM>& nesting_domain,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& min_size,
+      const hier::IntVector<DIM>& min_width,
+      const hier::IntVector<DIM>& extend_width);
+
+   /*
+    * Return true and set pieces to two or three boxes that cover exactly
+    * the cells of box and neighbor, if neighbor meets a face of box and
+    * the union can be cut across one direction into boxes that
+    * isAcceptableTrim() accepts; otherwise, return false.
+    */
+   static bool retileWithNeighbor(
+      const hier::Box<DIM>& box,
+      const hier::Box<DIM>& neighbor,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& min_width,
+      const hier::IntVector<DIM>& extend_width,
+      hier::BoxList<DIM>& pieces);
+
+   /*
+    * Return the cells of merged that lie outside every box of replaced.
+    */
+   static hier::BoxList<DIM> cellsAddedByMerge(
+      const hier::Box<DIM>& merged,
+      const hier::BoxList<DIM>& replaced);
+
+   /*
+    * Return true if every cell of cells lies in region; otherwise, return
+    * false.
+    */
+   static bool liesIn(
+      const hier::BoxList<DIM>& cells,
+      const hier::BoxTree<DIM>& region);
+
+   /*
+    * Return pieces with each piece narrower than min_width merged, where
+    * possible, with another piece into their bounding box.  The bounding
+    * box may meet no other piece and no box of other_boxes, and may add
+    * only cells of nesting_domain and tagged_level.
+    */
+   static hier::BoxList<DIM> mergeNarrowPieces(
+      const hier::BoxList<DIM>& pieces,
+      const hier::BoxTree<DIM>& other_boxes,
+      const hier::BoxTree<DIM>& nesting_domain,
+      const hier::BoxTree<DIM>& tagged_level,
+      const hier::IntVector<DIM>& min_width);
+
+   /*
+    * Return true if every piece is at least min_width wide and no piece
+    * other than box_a and box_b needs extension by extend_width to the
+    * boundary of physical_domain; otherwise, return false.
+    */
+   static bool isAcceptableTrim(
+      const hier::BoxList<DIM>& pieces,
+      const hier::Box<DIM>& box_a,
+      const hier::Box<DIM>& box_b,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& min_width,
+      const hier::IntVector<DIM>& extend_width);
+
+   /*
+    * Return true if BoxUtilities::extendBoxToDomainBoundary() would change
+    * box, extending by extend_width; otherwise, return false.
+    */
+   static bool needsExtensionToDomainBoundary(
+      const hier::Box<DIM>& box,
+      const hier::BoxList<DIM>& physical_domain,
+      const hier::IntVector<DIM>& extend_width);
+
+   /*
+    * Return true if the lower corner of box comes before that of other, or
+    * the lower corners are equal and the upper corner of box comes first,
+    * comparing direction 0 first; otherwise, return false.
+    */
+   static bool boxPrecedes(
+      const hier::Box<DIM>& box,
+      const hier::Box<DIM>& other);
+
+   /*
+    * Boxes, numbered in the order they are added, that can be changed or
+    * removed, with overlap queries whose cost grows with the number of
+    * boxes near the query box and the number changed since the last
+    * rebuild, at most 32 + 8 sqrt(n) of the n boxes.  A box changed by at
+    * most growth in each direction stays where the queries find it without
+    * a rebuild.
+    */
+   class BoxSearch
+   {
+   public:
+      BoxSearch(const hier::BoxList<DIM>& boxes,
+                const hier::IntVector<DIM>& growth);
+
+      int getNumberOfBoxes() const;
+
+      const hier::Box<DIM>& getBox(const int index) const;
+
+      bool isRemoved(const int index) const;
+
+      /*
+       * Add box and return its index.
+       */
+      int addBox(const hier::Box<DIM>& box);
+
+      void setBox(const int index, const hier::Box<DIM>& box);
+
+      void removeBox(const int index);
+
+      /*
+       * Set indices to the indices, in increasing order, of the boxes that
+       * meet region and are not removed.
+       */
+      void findOverlaps(std::vector<int>& indices,
+                        const hier::Box<DIM>& region) const;
+
+      /*
+       * Return the boxes that are not removed, in index order.
+       */
+      hier::BoxList<DIM> getBoxes() const;
+
+   private:
+      void addOutsideTree(const int index);
+
+      void rebuild();
+
+      hier::IntVector<DIM> d_growth;
+      std::vector< hier::Box<DIM> > d_boxes;
+      std::vector<bool> d_removed;
+
+      /*
+       * The tree contains d_tree_boxes, the boxes with indices d_tree_indices
+       * at the last rebuild.  The position of a box in the tree is -1 if it
+       * is in d_changed_boxes instead.
+       */
+      hier::BoxArray<DIM> d_tree_boxes;
+      std::vector<int> d_tree_indices;
+      std::vector<int> d_tree_position;
+      tbox::Pointer< hier::BoxTree<DIM> > d_tree;
+      std::vector<int> d_changed_boxes;
+
+      // Scratch space for findOverlaps().
+      mutable tbox::Array<int> d_found;
+   };
+
+   /*
+    * Return the boxes of array with box a replaced by replacement and the
+    * other boxes of group removed.
+    */
+   static hier::BoxList<DIM> replaceGroup(
+      const hier::BoxArray<DIM>& array,
+      const std::vector<bool>& group,
+      const int a,
+      const hier::BoxList<DIM>& replacement);
+
+   /*
     * Return true if a regrid may keep old_level: it exists, and new_boxes,
     * in order, and new_mapping equal its own; otherwise, return false.
     */
@@ -927,15 +1111,15 @@ private:
     * are smaller than the specified minimum box size, which is generally
     * the max ghost width.  But intersecting boxes with the proper nesting
     * buffer may create boxes smaller than the specified minimum size.  The
-    * default behavior is to grow these boxes to meet the constraint and,
-    * in the process, some overlapping boxes may be constructed.
+    * default behavior is to grow these boxes to meet the constraint, which
+    * can make boxes overlap; resolveOverlappingBoxes() then removes the
+    * overlaps.
     *
-    * To avoid this behavior, the
+    * Setting the
     * "allow_patches_smaller_than_minimum_size_to_prevent_overlaps"
-    * option may be set true.  Setting it true relaxes the min box size
-    * constraint so there may be boxes that are less than the specified min
-    * box size, but it will avoid generating overlapping boxes. It is
-    * by default set false.
+    * option true grows boxes only in periodic directions instead, which
+    * leaves boxes smaller than the specified min box size.  It is by
+    * default false.
     */
    bool d_allow_patches_smaller_than_minimum_size_to_prevent_overlaps;
 
@@ -1028,6 +1212,7 @@ private:
    tbox::Pointer<tbox::Timer> t_box_massage;
    tbox::Pointer<tbox::Timer> t_enforce_nesting;
    tbox::Pointer<tbox::Timer> t_extend_to_domain_boundary;
+   tbox::Pointer<tbox::Timer> t_resolve_overlapping_boxes;
    tbox::Pointer<tbox::Timer> t_regrid_finer_create;
 
    // The following are not yet implemented:
