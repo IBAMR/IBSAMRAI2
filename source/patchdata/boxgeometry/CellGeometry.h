@@ -86,6 +86,22 @@ public:
       const hier::IntVector<DIM>& src_offset) const;
 
    /*!
+    * @brief Set the owned border data to an empty array, since cell data
+    * are not shared.
+    */
+   virtual void computeOwnedBorderData(
+      tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+      const hier::BoxList<DIM>& src_cells) const;
+
+   /*!
+    * @brief Return the given overlap, since cell data are not shared.
+    */
+   virtual tbox::Pointer< hier::BoxOverlap<DIM> > restrictOverlapToOwnedData(
+      const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+      const hier::Box<DIM>& src_box,
+      const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const;
+
+   /*!
     * @brief Return the box for this cell centered box geometry 
     * object.
     */

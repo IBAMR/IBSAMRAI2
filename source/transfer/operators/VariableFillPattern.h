@@ -120,6 +120,15 @@ public:
       const VariableFillPattern<DIM>& other) const;
 
    /*!
+    * Return true if a refine schedule should restrict the overlaps of this
+    * pattern to the data on patch borders that each source patch owns (see
+    * hier::BoxGeometry); otherwise, return false.  The default returns
+    * false, since a pattern that computes its own overlaps may select the
+    * sources of such data itself.
+    */
+   virtual bool restrictOverlapsToOwnedData() const;
+
+   /*!
     * Return the maximum ghost width of the boundary stencil.  The default
     * implementation throws an error.
     */
