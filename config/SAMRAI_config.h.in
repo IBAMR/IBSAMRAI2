@@ -6,8 +6,8 @@
 #define INCLUDED_SAMRAI_CONFIG_H
 
 #define SAMRAI_VERSION_MAJOR 2026
-#define SAMRAI_VERSION_MINOR 11
-#define SAMRAI_VERSION_PATCHLEVEL 2
+#define SAMRAI_VERSION_MINOR 12
+#define SAMRAI_VERSION_PATCHLEVEL 11
 
 
 /* Define if bool type is not properly supported */
