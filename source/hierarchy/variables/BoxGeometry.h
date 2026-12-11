@@ -196,6 +196,16 @@ protected:
       const int first,
       const std::vector< IntVector<DIM> >& offsets);
 
+   /**
+    * Return the part of the given overlap whose destination data do not
+    * lie in or on the boundary of any cell of the given boxes.  The default
+    * implementation stops with an error, so a geometry whose data may lie
+    * on patch borders must override it.
+    */
+   virtual tbox::Pointer< BoxOverlap<DIM> >
+   removeOverlapOnBoxes(const tbox::Pointer< BoxOverlap<DIM> >& overlap,
+                        const BoxList<DIM>& boxes) const;
+
 private:
    BoxGeometry(const BoxGeometry<DIM>&);	// not implemented
    void operator=(const BoxGeometry<DIM>&);	// not implemented

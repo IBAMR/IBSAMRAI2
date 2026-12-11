@@ -232,6 +232,33 @@ NodeGeometry<DIM>::restrictOverlapToOwnedData(
    return(new NodeOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Remove the data in or on the boundary of the cells of some boxes.     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+NodeGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxList<DIM>& boxes) const
+{
+   const NodeOverlap<DIM>* t_overlap =
+      dynamic_cast<const NodeOverlap<DIM>*>(overlap.getPointer());
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(t_overlap != NULL);
+#endif
+
+   hier::BoxList<DIM> dst_boxes(t_overlap->getDestinationBoxList());
+   for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+      dst_boxes.removeIntersections(toNodeBox(b()));
+   }
+
+   return(new NodeOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
+}
+
 }
 }
 #endif
