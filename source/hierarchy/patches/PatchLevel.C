@@ -18,6 +18,8 @@
 #include "tbox/ShutdownRegistry.h"
 #include "tbox/TimerManager.h"
 
+#include <algorithm>
+
 #define HIER_PATCH_LEVEL_VERSION (3)
 
 #ifdef DEBUG_NO_INLINE
@@ -973,6 +975,84 @@ template<int DIM> tbox::Pointer< BoxTree<DIM> > PatchLevel<DIM>::getBoxTree()
       d_box_tree = new BoxTree<DIM>(d_boxes, d_shifts, d_mapping);
    }
    return d_box_tree;
+}
+
+/*
+ * ************************************************************************
+ *
+ * Find the local patches that overlap the remote patches of dst_level.
+ *
+ * ************************************************************************
+ */
+
+template<int DIM> std::vector< std::pair<int,int> >
+PatchLevel<DIM>::findRemotePatchOverlaps(
+   PatchLevel<DIM>& dst_level,
+   const IntVector<DIM>& growth)
+{
+   std::vector< std::pair<int,int> > pairs;
+   if (tbox::SAMRAI_MPI::getNodes() == 1) {
+      return pairs;
+   }
+
+   const BoxArray<DIM>& dst_boxes = dst_level.getBoxes();
+   const ProcessorMapping& dst_mapping = dst_level.getProcessorMapping();
+   tbox::Pointer< BoxTree<DIM> > dst_tree = dst_level.getBoxTree();
+
+   /*
+    * A box grown by growth overlaps another box exactly when the first
+    * overlaps the other grown by growth, so one query of dst_tree per
+    * local box or periodic image finds every pair.  The query also finds
+    * patches of dst_level by their periodic images, which the test of the
+    * unshifted box excludes.
+    */
+   const tbox::Array<int>& local_indices = d_mapping.getLocalIndices();
+   std::vector< Box<DIM> > images;
+   tbox::Array<int> dst_indices;
+   for (int l = 0; l < local_indices.getSize(); ++l) {
+      const int p = local_indices[l];
+      images.assign(1, d_boxes[p]);
+      for (typename tbox::List< IntVector<DIM> >::Iterator sh(d_shifts[p]);
+           sh; sh++) {
+         images.push_back(Box<DIM>::shift(d_boxes[p], sh()));
+      }
+      for (std::size_t i = 0; i < images.size(); ++i) {
+         dst_tree->findOverlapIndices(dst_indices,
+                                      Box<DIM>::grow(images[i], growth));
+         for (int k = 0; k < dst_indices.getSize(); ++k) {
+            const int dp = dst_indices[k];
+            if (!dst_mapping.isMappingLocal(dp) &&
+                Box<DIM>::grow(dst_boxes[dp], growth).intersects(images[i])) {
+               pairs.push_back(std::make_pair(dp, p));
+            }
+         }
+      }
+   }
+   std::sort(pairs.begin(), pairs.end());
+   pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+
+#ifdef DEBUG_CHECK_ASSERTIONS
+   /*
+    * Check the pairs against one query per remote patch of dst_level.
+    */
+   tbox::Pointer< BoxTree<DIM> > tree = getBoxTree();
+   std::size_t next_pair = 0;
+   for (int dp = 0; dp < dst_level.getNumberOfPatches(); ++dp) {
+      if (dst_mapping.isMappingLocal(dp)) {
+         continue;
+      }
+      tbox::Array<int> indices;
+      tree->findLocalOverlapIndices(indices,
+                                    Box<DIM>::grow(dst_boxes[dp], growth));
+      for (int k = 0; k < indices.getSize(); ++k, ++next_pair) {
+         TBOX_ASSERT(next_pair < pairs.size());
+         TBOX_ASSERT(pairs[next_pair] == std::make_pair(dp, indices[k]));
+      }
+   }
+   TBOX_ASSERT(next_pair == pairs.size());
+#endif
+
+   return pairs;
 }
 
 /*
