@@ -174,9 +174,9 @@ public:
     * @param patch_box The box for the patch where data is being filled
     * @param gcw ghost cell width to fill
     */ 
-   Box<DIM> getBoundaryFillBox(const BoundaryBox<DIM>& bbox,
-                                const Box<DIM>& patch_box,
-                                const IntVector<DIM>& gcw) const;
+   static Box<DIM> getBoundaryFillBox(const BoundaryBox<DIM>& bbox,
+                                      const Box<DIM>& patch_box,
+                                      const IntVector<DIM>& gcw);
 
    /*!
     * @brief Query whether patch touches a regular boundary

@@ -481,21 +481,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeCoarsestLevel(
                  << "contain intersections with each other!");
       }
 
-      hier::Index<DIM> narrow_cell(0);
-      int narrow_dir = 0;
-      if ( hier::BoxUtilities<DIM>::findNarrowDomainFeature(
-              narrow_cell, narrow_dir, domain_list, extend_ghosts,
-              patch_hierarchy->getGridGeometry()->getPeriodicShift()) ) {
-         TBOX_ERROR(d_object_name << ":  "
-                 << "The physical domain has a step, slot or gap narrower\n"
-                 << "than the ghost cell width " << extend_ghosts
-                 << " in direction " << narrow_dir << ", next to cell "
-                 << narrow_cell << ".\nBoundary fills there would leave "
-                 << "ghost cells unset or overwrite cells\nin the domain at "
-                 << "any patch layout.  Widen the feature to at least the\n"
-                 << "ghost cell width or reduce the ghost cell width."
-                 << std::endl);
-      }
+      checkDomainBoundaryFills(*patch_hierarchy->getGridGeometry(),
+                               domain, extend_ghosts);
 
       if ( (d_max_levels > 1)
            && (!d_tag_init_strategy->coarsestLevelBoxesOK(domain)) ) {
@@ -541,6 +528,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeCoarsestLevel(
                                          level_boxes,
                                          mapping);
 
+      checkPatchesWithoutBoundaryBoxes(
+         patch_hierarchy->getPatchLevel(level_number), extend_ghosts);
+
       // "true" argument: const bool initial_time = true;
       d_tag_init_strategy->initializeLevelData(patch_hierarchy, level_number,
                                                level_time,
@@ -558,6 +548,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeCoarsestLevel(
                                          ratio_to_level_zero,
                                          level_boxes,
                                          mapping);
+
+      checkPatchesWithoutBoundaryBoxes(
+         patch_hierarchy->getPatchLevel(level_number), extend_ghosts);
 
       // "false" argument: const bool initial_time = false;
       d_tag_init_strategy->initializeLevelData(patch_hierarchy, level_number,
@@ -1440,6 +1433,144 @@ template<int DIM> void GriddingAlgorithm<DIM>::checkOverlappingPatches(
    }
 
    return;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Check the boundary fills of each domain box, taken as a patch.        *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::checkDomainBoundaryFills(
+   const hier::GridGeometry<DIM>& grid_geometry,
+   const hier::BoxArray<DIM>& domain,
+   const hier::IntVector<DIM>& ghosts) const
+{
+   // Periodic directions have no boundary.
+   const hier::IntVector<DIM> periodic_shift =
+      grid_geometry.getPeriodicShift();
+   hier::BoxArray<DIM> grown_domain(domain);
+   grown_domain.grow(periodic_shift);
+   const hier::BoxTree<DIM> tree(grown_domain);
+
+   for (int i = 0; i < domain.size(); i++) {
+      const hier::Box<DIM>& box = domain[i];
+      hier::BoxList<DIM> unfilled(cellsOutsideDomain(box, ghosts, tree));
+      if (unfilled.isEmpty()) {
+         continue;
+      }
+
+      /*
+       * Only patches that touch a regular boundary get boundary boxes; see
+       * GridGeometry::findPatchesTouchingBoundaries().
+       */
+      const hier::IntVector<DIM> one(1);
+      if (cellsOutsideDomain(box, one, tree).isEmpty()) {
+         TBOX_ERROR(d_object_name << ":  Domain box " << box
+            << " touches no regular boundary, but its ghost cell "
+            << unfilled.getFirstItem().lower() << " lies outside the domain "
+            << "for ghost cell width " << ghosts << "." << std::endl);
+      }
+
+      // Only the domain boxes near box affect its boundary boxes.
+      tbox::Array<int> indices;
+      tree.findOverlapIndices(indices, hier::Box<DIM>::grow(box, ghosts + one));
+      hier::BoxArray<DIM> near_domain(indices.size());
+      for (int j = 0; j < indices.size(); j++) {
+         near_domain[j] = domain[indices[j]];
+      }
+
+      tbox::Array< hier::BoundaryBox<DIM> > boundaries[DIM];
+      grid_geometry.getBoundaryBoxes(boundaries, box, near_domain, ghosts,
+                                     periodic_shift);
+      for (int d = 0; d < DIM; d++) {
+         for (int b = 0; b < boundaries[d].size(); b++) {
+            const hier::Box<DIM> fill_box =
+               hier::PatchGeometry<DIM>::getBoundaryFillBox(boundaries[d][b],
+                                                            box, ghosts);
+            if (fill_box.empty()) {
+               continue;
+            }
+            hier::BoxList<DIM> overwritten;
+            tree.findOverlapBoxes(overwritten, fill_box);
+            overwritten.intersectBoxes(fill_box);
+            if (!overwritten.isEmpty()) {
+               TBOX_ERROR(d_object_name << ":  A boundary fill box of domain "
+                  << "box " << box << " contains domain cell "
+                  << overwritten.getFirstItem().lower()
+                  << " for ghost cell width " << ghosts << "." << std::endl);
+            }
+            unfilled.removeIntersections(fill_box);
+         }
+      }
+
+      if (!unfilled.isEmpty()) {
+         TBOX_ERROR(d_object_name << ":  Ghost cell "
+            << unfilled.getFirstItem().lower() << " of domain box " << box
+            << " lies outside the domain and in no boundary fill box for "
+            << "ghost cell width " << ghosts << "." << std::endl);
+      }
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Check the ghost cells of the patches that get no boundary boxes.      *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+GriddingAlgorithm<DIM>::checkPatchesWithoutBoundaryBoxes(
+   const tbox::Pointer< hier::PatchLevel<DIM> >& level,
+   const hier::IntVector<DIM>& ghosts) const
+{
+   // Periodic directions have no boundary.
+   hier::BoxArray<DIM> grown_domain(level->getPhysicalDomain());
+   grown_domain.grow(
+      level->getGridGeometry()->getPeriodicShift(level->getRatio()));
+   const hier::BoxTree<DIM> tree(grown_domain);
+
+   for (typename hier::PatchLevel<DIM>::Iterator ip(level); ip; ip++) {
+      tbox::Pointer< hier::Patch<DIM> > patch = level->getPatch(ip());
+      if (patch->getPatchGeometry()->getTouchesRegularBoundary()) {
+         continue;
+      }
+      const hier::BoxList<DIM> outside(
+         cellsOutsideDomain(patch->getBox(), ghosts, tree));
+      if (!outside.isEmpty()) {
+         TBOX_ERROR(d_object_name << ":  Patch " << patch->getBox()
+            << " of level " << level->getLevelNumber()
+            << " touches no regular boundary, but its ghost cell "
+            << outside.getFirstItem().lower() << " lies outside the domain "
+            << "for ghost cell width " << ghosts << "." << std::endl);
+      }
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Return the ghost cells of a box that lie outside the boxes of a tree. *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> hier::BoxList<DIM>
+GriddingAlgorithm<DIM>::cellsOutsideDomain(
+   const hier::Box<DIM>& box,
+   const hier::IntVector<DIM>& ghosts,
+   const hier::BoxTree<DIM>& tree)
+{
+   const hier::Box<DIM> ghost_box(hier::Box<DIM>::grow(box, ghosts));
+   hier::BoxList<DIM> overlaps;
+   tree.findOverlapBoxes(overlaps, ghost_box);
+   hier::BoxList<DIM> outside(ghost_box);
+   outside.removeIntersections(overlaps);
+   return(outside);
 }
 
 /*
