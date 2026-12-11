@@ -10,6 +10,13 @@ namespace SAMRAI {
 namespace tbox {
 
 namespace {
+// Report the requested size, not the size of the block that serves it.
+void stop_on_failed_allocation(const std::size_t n_bytes)
+{
+  TBOX_ERROR("tbox::Allocator: could not allocate " << n_bytes
+             << " bytes." << std::endl);
+}
+
 /**
  * Whether or not the Allocator is available.
  *
@@ -100,7 +107,11 @@ Allocator::internal_allocate(std::size_t n_bytes) {
      // In unusual circumstances (such as code running after main() finishes) we
      // may allocate memory after ~Allocator() is called: in that case, just
      // completely ignore the pool infrastructure
-     return std::make_pair(true, std::malloc(n_bytes));
+     auto *block = std::malloc(n_bytes);
+     if (block == nullptr) {
+       stop_on_failed_allocation(n_bytes);
+     }
+     return std::make_pair(true, block);
   }
 
   const auto block_id = get_block_id(n_bytes);
@@ -115,7 +126,9 @@ Allocator::internal_allocate(std::size_t n_bytes) {
     bool new_allocation = false;
     if (block_stacks[block_id].empty()) {
       auto block = std::malloc(allocation_size);
-      TBOX_ASSERT(block != nullptr);
+      if (block == nullptr) {
+        stop_on_failed_allocation(n_bytes);
+      }
       new_allocation = true;
       block_stacks[block_id].push_back(block);
     }
@@ -135,6 +148,9 @@ Allocator::internal_allocate(std::size_t n_bytes) {
 
     if (it == large_blocks.end()) {
         auto *block = std::malloc(n_bytes);
+        if (block == nullptr) {
+            stop_on_failed_allocation(n_bytes);
+        }
         return std::make_pair(true, block);
     } else {
         auto *block = it->first;
