@@ -33,7 +33,7 @@ namespace SAMRAI {
  * declares BoxGraphUtilities, when INCLUDE_TEMPLATE_IMPLEMENTATION is
  * defined.
  */
-template<int DIM> class BoxGraphUtilities;
+template<int DIM> struct BoxGraphUtilities;
 
 /*
  * ************************************************************************
