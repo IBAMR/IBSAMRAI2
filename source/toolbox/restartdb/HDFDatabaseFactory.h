@@ -11,6 +11,14 @@
 #define included_tbox_HDFDatabaseFactory
 
 #include "SAMRAI_config.h"
+
+/*
+************************************************************************
+*  THIS CLASS WILL BE UNDEFINED IF THE LIBRARY IS BUILT WITHOUT HDF5
+************************************************************************
+*/
+#ifdef HAVE_HDF5
+
 #include "tbox/DatabaseFactory.h"
 
 namespace SAMRAI {
@@ -31,5 +39,7 @@ class HDFDatabaseFactory : public DatabaseFactory
 
 }
 }
+
+#endif
 
 #endif
