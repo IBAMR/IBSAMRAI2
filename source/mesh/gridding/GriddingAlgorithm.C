@@ -2555,7 +2555,9 @@ template<int DIM> bool GriddingAlgorithm<DIM>::buildTreeIfListIsLong(
 *   2. trim the smaller box of the pair, or else the larger one, and    *
 *      merge each box of the trim that is narrower than min_width with  *
 *      another box of the trim where possible;                          *
-*   3. repeat step 2 with a width of one cell instead of min_width, if  *
+*   3. replace the boxes as in step 1 although they cover less than     *
+*      combine_efficiency of the bounding box, which costs only work;   *
+*   4. repeat step 2 with a width of one cell instead of min_width, if  *
 *      the input accepts small patches to prevent overlaps.             *
 *                                                                       *
 * Step 2 must leave no box narrower than min_width, because ghost data  *
@@ -2692,10 +2694,16 @@ template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
          added_cells += static_cast<double>(c().size64());
       }
       const double merged_cells = static_cast<double>(merged.size64());
-      if (liesIn(added, nesting_tree) && liesIn(added, coarse_level_boxes) &&
-          !needsExtensionToDomainBoundary(merged, physical_domain,
-                                          extend_width) &&
-          merged_cells - added_cells >= combine_efficiency * merged_cells) {
+      const bool merge_nests = liesIn(added, nesting_tree);
+      const bool merge_in_coarse_level = liesIn(added, coarse_level_boxes);
+      const bool merge_needs_extension =
+         needsExtensionToDomainBoundary(merged, physical_domain,
+                                        extend_width);
+      const bool merge_allowed =
+         merge_nests && merge_in_coarse_level && !merge_needs_extension;
+
+      // Replace the boxes of the group by merged.
+      const auto replace_by_merged = [&]() {
          for (unsigned int g = 0; g < group_indices.size(); g++) {
             current[group_indices[g]] = hier::Box<DIM>();
          }
@@ -2706,11 +2714,16 @@ template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
          buildTreeIfListIsLong(tree, tree_boxes, listed, current, list_limit);
          position.push_back(static_cast<int>(stack.size()));
          stack.push_back(m);
+      };
+
+      if (merge_allowed &&
+          merged_cells - added_cells >= combine_efficiency * merged_cells) {
+         replace_by_merged();
          continue;
       }
 
       /*
-       * Steps 2 and 3.  A box that mergeNarrowBoxes() merges lies in the
+       * Steps 2 and 4.  A box that mergeNarrowBoxes() merges lies in the
        * bounding box of the pair and may not meet the boxes outside the
        * pair.
        */
@@ -2743,7 +2756,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
 
       hier::BoxList<DIM> trimmed;
       bool resolved = false;
-      for (unsigned int w = 0; w < trim_widths.size() && !resolved; w++) {
+      for (unsigned int w = 0;
+           w < trim_widths.size() && !resolved && (w == 0 || !merge_allowed);
+           w++) {
          trimmed = mergeNarrowBoxes(small_trim, other_boxes, nesting_tree,
                                     coarse_level_boxes, trim_widths[w]);
          resolved = isAcceptableReplacement(trimmed, box_a, box_b,
@@ -2774,6 +2789,35 @@ template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
          continue;
       }
 
+      // Step 3.
+      if (merge_allowed) {
+         replace_by_merged();
+         continue;
+      }
+
+      // Name only the conditions that the merged box fails.
+      std::string merge_causes;
+      if (!merge_nests || !merge_in_coarse_level) {
+         merge_causes = "adds cells outside ";
+         if (!merge_nests) {
+            merge_causes += "the proper nesting boxes";
+         }
+         if (!merge_nests && !merge_in_coarse_level) {
+            merge_causes += " and outside ";
+         }
+         if (!merge_in_coarse_level) {
+            merge_causes += "the boxes of level "
+               + tbox::Utilities::intToString(fine_level_number - 1);
+         }
+      }
+      if (merge_needs_extension) {
+         if (!merge_causes.empty()) {
+            merge_causes += " and ";
+         }
+         merge_causes += "is closer to the domain boundary than the ghost "
+                         "width but does not touch it";
+      }
+
       // Name the changes of the input that can remove the overlap.
       std::string advice;
       if (fine_level_number > 1) {
@@ -2795,11 +2839,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
          << fine_level_number - 1 << ". Trimming either box leaves a box "
          << "narrower than " << trim_widths.back() << ", or one that is "
          << "closer to the domain boundary than the ghost width but does not "
-         << "touch it. The merged box " << merged << " adds cells outside the "
-         << "proper nesting boxes or the boxes of level "
-         << fine_level_number - 1 << ", is less efficient than "
-         << "combine_efficiency, or is closer to the domain boundary than the "
-         << "ghost width but does not touch it.\n" << advice);
+         << "touch it. The merged box " << merged << " " << merge_causes
+         << ".\n" << advice);
    }
 
    hier::BoxList<DIM> result;
