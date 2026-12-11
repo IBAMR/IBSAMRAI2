@@ -185,6 +185,68 @@ template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> > SideGeometry<DIM>::doOv
    return(tbox::Pointer< hier::BoxOverlap<DIM> >(overlap));
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Border data owned by each source cell.  A side with normal direction  *
+* d is touched by the cell with the same index and by the cell below it *
+* in direction d.                                                       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void
+SideGeometry<DIM>::computeOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::BoxList<DIM>& src_cells) const
+{
+   hier::BoxList<DIM> boxes(src_cells);
+   boxes.coalesceBoxes();
+
+   owned_border_data.resizeArray(DIM);
+   for (int d = 0; d < DIM; d++) {
+      const std::vector< hier::IntVector<DIM> > offsets =
+         hier::BoxGeometry<DIM>::getNormalBorderOffsets(d);
+      hier::BoxGeometry<DIM>::computeOwnedBorderBoxes(
+         owned_border_data, d, boxes, offsets);
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Restrict a side overlap to owned data.                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+SideGeometry<DIM>::restrictOverlapToOwnedData(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::Box<DIM>& src_box,
+   const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const
+{
+   const SideOverlap<DIM>* t_overlap =
+      dynamic_cast<const SideOverlap<DIM>*>(overlap.getPointer());
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(t_overlap != NULL);
+   TBOX_ASSERT(owned_border_data.getSize() == DIM);
+#endif
+
+   hier::BoxList<DIM> dst_boxes[DIM];
+   for (int d = 0; d < DIM; d++) {
+      if (d_directions(d)) {
+         const std::vector< hier::IntVector<DIM> > offsets =
+            hier::BoxGeometry<DIM>::getNormalBorderOffsets(d);
+         hier::BoxGeometry<DIM>::intersectOverlapBoxes(
+            dst_boxes[d], t_overlap->getDestinationBoxList(d), src_box,
+            owned_border_data, d, offsets);
+      }
+   }
+
+   return(new SideOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
+}
+
 }
 }
 #endif

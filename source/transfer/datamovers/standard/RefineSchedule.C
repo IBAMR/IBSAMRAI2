@@ -156,6 +156,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_coarse_schedule.setNull();
    d_coarse_level.setNull();
    d_src_level_is_dst_level = (src_level == dst_level);
+   d_owned_dst_patch_id = -1;
    d_fine_border_stream_bytes = 0;
 
    d_max_fill_boxes = 0;
@@ -291,6 +292,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_coarse_schedule.setNull();
    d_coarse_level.setNull();
    d_src_level_is_dst_level = false;
+   d_owned_dst_patch_id = -1;
    d_fine_border_stream_bytes = 0;
 
    d_max_fill_boxes = 0;
@@ -409,6 +411,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_coarse_schedule.setNull();
    d_coarse_level.setNull();
    d_src_level_is_dst_level = false;
+   d_owned_dst_patch_id = -1;
    d_fine_border_stream_bytes = 0;
 
    d_max_fill_boxes = 0;
@@ -1529,6 +1532,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
    TBOX_ASSERT(unfilled_boxes.getSize() == dst_level->getNumberOfPatches());
 #endif
 
+   d_owned_dst_patch_id = -1;
    if (s_schedule_generation_method == "ORIG_NSQUARED") {
 
       generateCommunicationScheduleNSquared(coarse_priority_schedule,
@@ -1567,6 +1571,10 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
 		 << s_schedule_generation_method << std::endl);
 
    }
+
+   d_owned_dst_patch_id = -1;
+   d_owned_border_data.clear();
+   d_found_owned_border_data.clear();
 
 }
 
@@ -2202,6 +2210,12 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
    const int num_equiv_classes =
       d_refine_classes->getNumberOfEquivalenceClasses();
 
+   if (d_owned_dst_patch_id != dst_patch_id) {
+      d_owned_dst_patch_id = dst_patch_id;
+      d_owned_border_data.resize(num_equiv_classes);
+      d_found_owned_border_data.assign(num_equiv_classes, false);
+   }
+
    /*
     * Test all potential intersections between source box and fill
     * boxes including boxes shifted via periodic boundary conditions.
@@ -2256,6 +2270,19 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
 	    src_pdf->getBoxGeometry(src_box);
 
          /*
+          * Unless the fill pattern selects the sources of data on patch
+          * borders itself, copy each such datum only from the source patch
+          * that owns it (see hier::BoxGeometry).
+          */
+         const bool take_from_owners = dst_pdf->dataLivesOnPatchBorder() &&
+            rep_item.d_var_fill_pattern->restrictOverlapsToOwnedData();
+         if (take_from_owners && !d_found_owned_border_data[nc]) {
+            findOwnedBorderData(d_owned_border_data[nc], fill_boxes,
+                                dst_box, dst_pdf, src_level);
+            d_found_owned_border_data[nc] = true;
+         }
+
+         /*
           * Iterate over boxes in fill box list for destination patch.
           * Then, calculate the src_mask and overlap for each fill box.
           * For each equivalence class, this loop is executed once.
@@ -2298,6 +2325,12 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                   true, shift,
                   dst_level->getLevelNumber(),
                   src_level->getLevelNumber());
+            if (take_from_owners && !overlap.isNull() &&
+                !overlap->isOverlapEmpty()) {
+               overlap = dst_geometry->restrictOverlapToOwnedData(
+                  overlap, getOwnerRegion(dst_fill_box, dst_gcw) * shifted,
+                  d_owned_border_data[nc]);
+            }
 /*	    tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
 	       dst_pdf->getBoxGeometry(dst_box)
 		      ->calculateOverlap(
@@ -2404,6 +2437,65 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
 
    }  // while (sh || zero_shift)
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Find the border data owned by the source cells near the fill boxes.   *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void RefineSchedule<DIM>::findOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::BoxList<DIM>& fill_boxes,
+   const hier::Box<DIM>& dst_box,
+   const tbox::Pointer< hier::PatchDataFactory<DIM> >& dst_pdf,
+   const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const
+{
+   const hier::IntVector<DIM>& dst_gcw = dst_pdf->getGhostCellWidth();
+   const hier::Box<DIM> ghost_box(hier::Box<DIM>::grow(dst_box, dst_gcw));
+
+   hier::BoxList<DIM> src_cells;
+   for (typename hier::BoxList<DIM>::Iterator b(fill_boxes); b; b++) {
+      const hier::Box<DIM> region(getOwnerRegion(ghost_box * b(), dst_gcw));
+      if (!region.empty()) {
+         src_cells.appendItem(region);
+      }
+   }
+
+   hier::BoxList<DIM> uncovered_cells(src_cells);
+   src_level->getBoxTree()->removeIntersections(uncovered_cells);
+   if (!uncovered_cells.isEmpty()) {
+      src_cells.removeIntersections(uncovered_cells);
+   }
+
+   dst_pdf->getBoxGeometry(dst_box)->computeOwnedBorderData(
+      owned_border_data, src_cells);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* The cells whose owned data a fill box can receive.                    *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> hier::Box<DIM> RefineSchedule<DIM>::getOwnerRegion(
+   const hier::Box<DIM>& dst_fill_box,
+   const hier::IntVector<DIM>& dst_gcw)
+{
+   /*
+    * Data without ghost cells on the boundary of the fill box are touched
+    * by the cells next to it, which also supply them (see the source mask
+    * in constructScheduleTransactions()).
+    */
+   if (dst_fill_box.empty() || dst_gcw != s_constant_zero_intvector) {
+      return(dst_fill_box);
+   }
+   return(hier::Box<DIM>::grow(dst_fill_box, s_constant_one_intvector));
 }
 
 /*
