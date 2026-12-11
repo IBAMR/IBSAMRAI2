@@ -88,7 +88,8 @@ template<int DIM> void HierarchySideDataOpsInteger<DIM>::resetLevels(
 }
 
 template<int DIM>
-void HierarchySideDataOpsInteger<DIM>::maybeResetOverlappingBoxLists() const
+void
+HierarchySideDataOpsInteger<DIM>::buildNonoverlappingBoxListsIfNeeded() const
 {
    if (d_nonoverlapping_side_boxes[0].size() > 0)
       return;
@@ -143,7 +144,7 @@ template<int DIM> int HierarchySideDataOpsInteger<DIM>::numberOfEntries(
    if (interior_only) {
 
       // Only the interior count reads the lists.
-      maybeResetOverlappingBoxLists();
+      buildNonoverlappingBoxListsIfNeeded();
 
       tbox::Pointer< pdat::SideDataFactory<DIM,int> >
       dfact = d_hierarchy->getPatchDescriptor()->getPatchDataFactory(data_id);
