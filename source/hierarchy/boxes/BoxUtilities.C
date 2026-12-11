@@ -19,6 +19,7 @@
 #include <iterator>
 #include <vector>
 
+#include "BoxArray.h"
 #include "BoxTree.h"
 #include "tbox/SAMRAI_MPI.h"
 #include "tbox/PIO.h"
@@ -639,6 +640,10 @@ template<int DIM> bool BoxUtilities<DIM>::extendBoxToDomainBoundary(
 * with no particular restrictions applied.  Note that this operation    *
 * may produce overlap regions among boxes on the list in either case.   *
 *                                                                       *
+* The cells next to the domain and outside it are found and searched    *
+* with box trees; how far a box may grow depends only on those cells,   *
+* not on how they are cut into boxes.                                   *
+*                                                                       *
 *************************************************************************
 */
 
@@ -664,15 +669,50 @@ template<int DIM> void BoxUtilities<DIM>::growBoxesWithinDomain(
          outside_domain.grow(IntVector<DIM>(1));
          outside_domain.removeIntersections(big_box);
       } else {
-         outside_domain = domain;
-         outside_domain.grow(IntVector<DIM>(1));
-         outside_domain.removeIntersections(domain);
+         // Each grown domain box loses only the domain boxes it meets.
+         const BoxArray<DIM> domain_array(domain);
+         const BoxTree<DIM> domain_tree(domain_array);
+         tbox::Array<int> found;
+         for (typename BoxList<DIM>::Iterator ld(domain); ld; ld++) {
+            Box<DIM> grown(ld());
+            grown.grow(IntVector<DIM>(1));
+            BoxList<DIM> pieces(grown);
+            domain_tree.findOverlapIndices(found, grown);
+            for (int i = 0; i < found.getSize(); i++) {
+               pieces.removeIntersections(domain_array[found[i]]);
+            }
+            outside_domain.catenateItems(pieces);
+         }
       }
+      const BoxArray<DIM> outside_array(outside_domain);
+      const BoxTree<DIM> outside_tree(outside_array);
+      tbox::Array<int> outside_found;
 
       while ( !boxes.isEmpty() ) {
 
          Box<DIM> try_box = boxes.getFirstItem();
          boxes.removeFirstItem();
+
+         /*
+          * In each direction, the box and the regions tested below stay
+          * within min_size - n cells of its bounds, where n is its number
+          * of cells there, so one query finds every outside box they meet.
+          * An empty box has no cells and may have its lower bound above
+          * its upper bound, so the region is set from the smaller and the
+          * larger bound.
+          */
+         Box<DIM> reach(try_box);
+         for (id = 0; id < DIM; id++) {
+            const int margin = tbox::MathUtilities<int>::Max(
+               0, min_size(id) - try_box.numberCells(id));
+            const int low = tbox::MathUtilities<int>::Min(
+               try_box.lower(id), try_box.upper(id));
+            const int high = tbox::MathUtilities<int>::Max(
+               try_box.lower(id), try_box.upper(id));
+            reach.lower(id) = low - margin;
+            reach.upper(id) = high + margin;
+         }
+         outside_tree.findOverlapIndices(outside_found, reach);
 
          for (id = 0; id < DIM; id++) {
 
@@ -680,8 +720,6 @@ template<int DIM> void BoxUtilities<DIM>::growBoxesWithinDomain(
  
             if (grow > 0) {
    
-               BoxList<DIM> outside_boxes;
-               typename BoxList<DIM>::Iterator lb;
                Box<DIM> test_region;
 
                // How far may box be grown within domain in lower direction?
@@ -689,13 +727,15 @@ template<int DIM> void BoxUtilities<DIM>::growBoxesWithinDomain(
                test_region.lower(id) -= grow;
                test_region.upper(id) = try_box.lower(id) - 1;
  
-               outside_boxes = outside_domain;
-               outside_boxes.intersectBoxes(test_region);
-               
                int grow_lo = try_box.lower(id) - grow;
-               for (lb=outside_boxes.listStart(); lb; lb++) {
-                  grow_lo = 
-                    tbox::MathUtilities<int>::Max(grow_lo, lb().upper(id)+1);
+               for (int i = 0; i < outside_found.getSize(); i++) {
+                  const Box<DIM> outside(
+                     outside_array[outside_found[i]] * test_region);
+                  if (!outside.empty()) {
+                     grow_lo =
+                        tbox::MathUtilities<int>::Max(grow_lo,
+                                                      outside.upper(id) + 1);
+                  }
                }
  
                // How far may box be grown within domain in upper direction?
@@ -703,13 +743,15 @@ template<int DIM> void BoxUtilities<DIM>::growBoxesWithinDomain(
                test_region.upper(id) += grow;
                test_region.lower(id) = try_box.upper(id) + 1;
  
-               outside_boxes = outside_domain;
-               outside_boxes.intersectBoxes(test_region);
-    
                int grow_up = try_box.upper(id) + grow;
-               for (lb=outside_boxes.listStart(); lb; lb++) {
-                  grow_up = 
-                     tbox::MathUtilities<int>::Min(grow_up, lb().lower(id)-1);
+               for (int i = 0; i < outside_found.getSize(); i++) {
+                  const Box<DIM> outside(
+                     outside_array[outside_found[i]] * test_region);
+                  if (!outside.empty()) {
+                     grow_up =
+                        tbox::MathUtilities<int>::Min(grow_up,
+                                                      outside.lower(id) - 1);
+                  }
                }
     
                // Adjust box dimensions as necessary
