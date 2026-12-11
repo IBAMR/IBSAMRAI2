@@ -768,6 +768,35 @@ template<int DIM> void BoxUtilities<DIM>::growBoxesWithinDomain(
 /*
 *************************************************************************
 *                                                                       *
+* Grow boxes within the domain to min_size in the periodic directions.  *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+void BoxUtilities<DIM>::growBoxesWithinDomainInPeriodicDirections(
+   BoxList<DIM>& boxes,
+   const BoxList<DIM>& domain,
+   const IntVector<DIM>& min_size,
+   const IntVector<DIM>& periodic_shift)
+{
+   bool any_periodic = false;
+   IntVector<DIM> periodic_min_size(1);
+   for (int id = 0; id < DIM; id++) {
+      if (periodic_shift(id)) {
+         any_periodic = true;
+         periodic_min_size(id) = min_size(id);
+      }
+   }
+
+   if (any_periodic) {
+      growBoxesWithinDomain(boxes, domain, periodic_min_size);
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * Determine whether this box can be chopped according to specified      *
 * max, min, and factor constraints.  If the box may be chopped along    *
 * any face, true is returned.  Otherwise, false is returned.  For those *

@@ -396,6 +396,18 @@ template<int DIM> struct BoxUtilities
                                      const IntVector<DIM>& min_size);
 
    /**
+    * Grow each box within the domain to min_size in the periodic
+    * directions, those in which periodic_shift is nonzero, as
+    * growBoxesWithinDomain() does; other directions are not grown.  Does
+    * nothing if no direction is periodic.
+    */
+   static void growBoxesWithinDomainInPeriodicDirections(
+      BoxList<DIM>& boxes,
+      const BoxList<DIM>& domain,
+      const IntVector<DIM>& min_size,
+      const IntVector<DIM>& periodic_shift);
+
+   /**
     * Determine whether the box may be chopped according to specified
     * min_size, max_size and cut_factor constraints.  For those 
     * directions along which the box may be chopped, the cut points are 
