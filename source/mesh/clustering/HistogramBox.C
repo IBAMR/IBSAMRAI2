@@ -218,6 +218,22 @@ template<int DIM> void HistogramBox<DIM>::setCommunicationMode(int mode)
 /*
 *************************************************************************
 *                                                                       *
+* Set the local patches to search when counting tags.                   *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void HistogramBox<DIM>::setLocalPatches(
+   const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+   const tbox::Array<int>& local_patch_numbers)
+{
+   d_local_patch_tree = local_patch_tree;
+   d_local_patch_numbers = local_patch_numbers;
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * Set the communicator to use during histogram reduction.               *
 *                                                                       *
 *************************************************************************
@@ -252,8 +268,10 @@ template<int DIM> int HistogramBox<DIM>::computeTagHistogram(
 
    t_compute->start();
    resetHistogram();
+   tbox::Array<int> local_patches;
+   findLocalPatches(level, local_patches);
    for (int id = 0; id < DIM; id++) {
-      computeLocalHistogram(id, level, tag_index, tag_val);
+      computeLocalHistogram(id, level, local_patches, tag_index, tag_val);
    }
    t_compute->stop();
 
@@ -335,6 +353,30 @@ template<int DIM> int HistogramBox<DIM>::computeTagHistogramOrig(
 /*
 ****************************************************************************
 *                                                                          *
+* Find the local patches to visit for the histogram box.                   *
+*                                                                          *
+****************************************************************************
+*/
+
+template<int DIM> void HistogramBox<DIM>::findLocalPatches(
+   const tbox::Pointer< hier::PatchLevel<DIM> > level,
+   tbox::Array<int>& local_patches) const
+{
+   if (d_local_patch_tree.isNull()) {
+      local_patches = level->getProcessorMapping().getLocalIndices();
+   } else {
+      tbox::Array<int> tree_indices;
+      d_local_patch_tree->findOverlapIndices(tree_indices, d_box);
+      local_patches.resizeArray(tree_indices.getSize());
+      for (int i = 0; i < tree_indices.getSize(); i++) {
+         local_patches[i] = d_local_patch_numbers[tree_indices[i]];
+      }
+   }
+}
+
+/*
+****************************************************************************
+*                                                                          *
 * Calculate local histogram for given index space coordinate direction.    *
 *                                                                          *
 ****************************************************************************
@@ -343,11 +385,13 @@ template<int DIM> int HistogramBox<DIM>::computeTagHistogramOrig(
 template<int DIM> void HistogramBox<DIM>::computeLocalHistogram(
    const int id,
    const tbox::Pointer< hier::PatchLevel<DIM> > level,
+   const tbox::Array<int>& local_patches,
    const int tag_index,
    const int tag_val)
 {
-   for (typename hier::PatchLevel<DIM>::Iterator ip(level); ip; ip++) {
-      tbox::Pointer< hier::Patch<DIM> > patch = level->getPatch(ip());
+   for (int lp = 0; lp < local_patches.getSize(); lp++) {
+      tbox::Pointer< hier::Patch<DIM> > patch =
+         level->getPatch(local_patches[lp]);
 
       hier::Box<DIM> intersection = patch->getBox() * d_box;
 
@@ -474,38 +518,9 @@ template<int DIM> void HistogramBox<DIM>::reduceTags(
    const int tag_val)
 {
    t_compute->start();
-   for (typename hier::PatchLevel<DIM>::Iterator ip(level); ip; ip++) {
-      tbox::Pointer< hier::Patch<DIM> > patch = level->getPatch(ip());
-
-      hier::Box<DIM> intersection = patch->getBox() * d_box;
-
-      if ( !(intersection.empty()) ) {
-         tbox::Pointer< pdat::CellData<DIM,int> >
-            tag_data = patch->getPatchData(tag_index);
-#ifdef DEBUG_CHECK_ASSERTIONS
-         TBOX_ASSERT(!tag_data.isNull());
-#endif
-
-         int ilo = intersection.lower(id);
-         int ihi = intersection.upper(id);
-
-         for (int ic_sb = ilo; ic_sb <= ihi; ic_sb++) {
-
-            int tag_count = 0;
-
-            hier::Box<DIM> src_box(intersection);
-            src_box.lower(id) = ic_sb;
-            src_box.upper(id) = ic_sb;
-            for (pdat::CellIterator<DIM> ic(src_box); ic; ic++) {
-               if ( (*(tag_data.getPointer()))(ic()) == tag_val ) {
-                  tag_count++;
-               }
-            }
-
-            histogramElt(id, ic_sb) += tag_count;
-         }
-      }
-   }
+   tbox::Array<int> local_patches;
+   findLocalPatches(level, local_patches);
+   computeLocalHistogram(id, level, local_patches, tag_index, tag_val);
    t_compute->stop();
 
    /*

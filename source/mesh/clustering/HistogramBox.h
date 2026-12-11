@@ -12,6 +12,7 @@
 
 #include "SAMRAI_config.h"
 #include "Box.h"
+#include "BoxTree.h"
 #include "PatchLevel.h"
 #include "tbox/Array.h"
 #include "tbox/Pointer.h"
@@ -105,6 +106,16 @@ public:
    void setCommunicator(tbox::SAMRAI_MPI::comm comm);
 
    /*!
+    * Give the histogram a tree of the boxes of this processor's patches
+    * on the level, and the patch number of each box in the tree, so that
+    * it visits only the patches that meet the histogram box.  Without
+    * them, it visits every local patch.
+    */
+   void setLocalPatches(
+      const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+      const tbox::Array<int>& local_patch_numbers);
+
+   /*!
     * Compute histogram for integer tags (matching tag_val) within
     * the histogram box on the patch level.
     */
@@ -181,8 +192,17 @@ private:
                                const int tag_index,
                                const int tag_val);
 
+   /*
+    * Set local_patches to the local patches whose boxes meet the
+    * histogram box, found in the local patch tree if one was given, or
+    * else to every local patch.
+    */
+   void findLocalPatches(const tbox::Pointer< hier::PatchLevel<DIM> > level,
+                         tbox::Array<int>& local_patches) const;
+
    void computeLocalHistogram(const int id,
                               const tbox::Pointer< hier::PatchLevel<DIM> > level,
+                              const tbox::Array<int>& local_patches,
                               const int tag_index,
                               const int tag_val);
 
@@ -200,6 +220,13 @@ private:
 
    tbox::SAMRAI_MPI::comm d_comm;
    int d_communication_mode;
+
+   /*
+    * Optional tree of this processor's patch boxes, and the patch number
+    * of each box in it.
+    */
+   tbox::Pointer< hier::BoxTree<DIM> > d_local_patch_tree;
+   tbox::Array<int> d_local_patch_numbers;
 
    static tbox::Pointer<tbox::Timer> t_compute;
    static tbox::Pointer<tbox::Timer> t_commwait;

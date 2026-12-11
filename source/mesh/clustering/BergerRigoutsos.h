@@ -109,6 +109,13 @@ public:
 
 private:
    /*
+    * Each of the three algorithms below receives a tree of the boxes of
+    * this processor's patches on the level, and the patch number of each
+    * box in the tree.  The histogram box at each step of the recursion
+    * searches them for the patches that meet it.
+    */
+
+   /*
     * This algorithm invokes the "original" implementation 
     * used in SAMRAI through v1.3.1.  It uses global reductions
     * to collect tag information.  It is possible to use a faster
@@ -125,7 +132,9 @@ private:
       const hier::Box<DIM>& bound_box,
       const hier::IntVector<DIM>& min_box,
       const double efficiency_tol,
-      const double combine_tol) const; 
+      const double combine_tol,
+      const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+      const tbox::Array<int>& local_patch_numbers) const;
 
    /*
     * This algorithm reduces all-to-all communication costs by forming
@@ -145,7 +154,9 @@ private:
       const double efficiency_tol,
       const double combine_tol,
       int recurse_level,
-      tbox::SAMRAI_MPI::comm comm) const;
+      tbox::SAMRAI_MPI::comm comm,
+      const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+      const tbox::Array<int>& local_patch_numbers) const;
 
    /*
     * This method reduces all-to-all communication costs in a fashion
@@ -164,7 +175,9 @@ private:
       const hier::IntVector<DIM>& min_box,
       const double efficiency_tol,
       const double combine_tol,
-      int recurse_level) const;
+      int recurse_level,
+      const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+      const tbox::Array<int>& local_patch_numbers) const;
 
    /*
     * Attempt to split the given box which bounds a collection of tagged
