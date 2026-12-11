@@ -565,9 +565,10 @@ public:
     * operators for each operation must have identical characteristics (i.e.,
     * data centering, ghost cell widths, stencil requirements, etc.).  However,
     * However, the specific source, destination, scratch patch data ids and
-    * operators can be different.  Detailed and fairly complete error checking
-    * is performed when this routine is called to prevent potential errors or
-    * unexpected behavior. 
+    * operators can be different.
+    *
+    * If the schedule fills a level from itself, an item whose source and
+    * scratch data are the same must keep them the same.
     *
     * The fill pattern of each item must be the same pattern as when the
     * schedule was created (see VariableFillPattern::isSamePatternAs()).
