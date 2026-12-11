@@ -60,6 +60,9 @@ namespace SAMRAI {
 template<int DIM> int GriddingAlgorithm<DIM>::s_instance_counter = 0;
 template<int DIM> int GriddingAlgorithm<DIM>::s_tag_indx = -1;
 template<int DIM> int GriddingAlgorithm<DIM>::s_buf_tag_indx = -1;
+template<int DIM> int GriddingAlgorithm<DIM>::s_buf_tag_ghost_width = 1;
+template<int DIM> bool GriddingAlgorithm<DIM>::s_warned_about_tag_buffer =
+   false;
 
 /*
 *************************************************************************
@@ -129,9 +132,10 @@ template<int DIM> GriddingAlgorithm<DIM>::GriddingAlgorithm(
                                                 hier::IntVector<DIM>(0));
    }
    if (s_buf_tag_indx < 0) {
+      s_buf_tag_ghost_width = 1;
       s_buf_tag_indx =
-         var_db->registerInternalSAMRAIVariable(d_buf_tag,
-                                                hier::IntVector<DIM>(1));
+         var_db->registerInternalSAMRAIVariable(
+            d_buf_tag, hier::IntVector<DIM>(s_buf_tag_ghost_width));
    }
 
    d_tag_indx = s_tag_indx;
@@ -619,6 +623,8 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeFinerLevel(
    TBOX_ASSERT(tag_buffer >= 0);
 #endif
 
+   checkTagBufferingData(tag_buffer);
+
    t_make_finer->start();
 
    const int level_number = patch_hierarchy->getFinestLevelNumber();
@@ -859,6 +865,13 @@ template<int DIM> void GriddingAlgorithm<DIM>::regridAllFinerLevels(
       TBOX_ASSERT(tag_buffer[i] >= 0);
    }
 #endif
+
+   int max_tag_buffer = 0;
+   for (int ln = 0; ln < tag_buffer.getSize(); ln++) {
+      max_tag_buffer = tbox::MathUtilities<int>::Max(max_tag_buffer,
+                                                     tag_buffer[ln]);
+   }
+   checkTagBufferingData(max_tag_buffer);
 
    t_regrid_all_finer->start();
 
@@ -1727,12 +1740,76 @@ template<int DIM> void GriddingAlgorithm<DIM>::setTagsOnLevel(
 /*
 *************************************************************************
 *                                                                       *
+* Make the ghost width of the buffered tag data at least tag_buffer.    *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::resetTagBufferingData(
+   const int tag_buffer)
+{
+   /*
+    * The buffered tag data index is shared by all GriddingAlgorithm
+    * objects, so a wider ghost width needs a new registration.
+    */
+   if (tag_buffer > s_buf_tag_ghost_width) {
+      hier::VariableDatabase<DIM>* var_db =
+         hier::VariableDatabase<DIM>::getDatabase();
+      var_db->removeInternalSAMRAIVariablePatchDataIndex(s_buf_tag_indx);
+      s_buf_tag_ghost_width = tag_buffer;
+      s_buf_tag_indx =
+         var_db->registerInternalSAMRAIVariable(
+            d_buf_tag, hier::IntVector<DIM>(s_buf_tag_ghost_width));
+   }
+   checkTagBufferingData(tag_buffer);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Make the buffered tag fill algorithm use the shared buffered tag data *
+* index, and warn once about a tag buffer wider than its ghost width.   *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::checkTagBufferingData(
+   const int tag_buffer)
+{
+   if (d_buf_tag_indx != s_buf_tag_indx) {
+      d_buf_tag_indx = s_buf_tag_indx;
+      d_bdry_fill_tags = new xfer::RefineAlgorithm<DIM>();
+      d_bdry_fill_tags->
+        registerRefine(d_buf_tag_indx,
+                       d_buf_tag_indx,
+                       d_buf_tag_indx,
+                       ((tbox::Pointer<xfer::RefineOperator<DIM> >)NULL));
+   }
+
+   if (tag_buffer > s_buf_tag_ghost_width && !s_warned_about_tag_buffer) {
+      TBOX_WARNING(d_object_name << ":  The tag buffer " << tag_buffer
+                   << " is wider than the ghost width "
+                   << s_buf_tag_ghost_width
+                   << " of the buffered tag data, so each patch is\n"
+                   << "buffered only from the tags within "
+                   << s_buf_tag_ghost_width << " cells of it.  Call "
+                   << "resetTagBufferingData() with the largest tag\n"
+                   << "buffer before the coarsest level is made."
+                   << std::endl);
+      s_warned_about_tag_buffer = true;
+   }
+}
+
+
+/*
+*************************************************************************
+*                                                                       *
 * Buffer each integer tag with given value on the patch level by the    *
 * specified buffer size.  Note that the patch data indexed by           *
-* d_buf_tag_indx is used temporarily to buffer the tag data. The        *
-* communication of ghost cell (i.e., buffer) information forces all     *
-* tags on all patch interiors to represent a consistent buffering of    *
-* the original configuration of tagged cells.                           *
+* d_buf_tag_indx is used temporarily to buffer the tag data.  Its ghost *
+* fill brings in the tags within its ghost width of each patch.  When   *
+* resetTagBufferingData() has made that width at least buffer_size, the *
+* buffered tags do not depend on the patch layout.                      *
 *                                                                       *
 *************************************************************************
 */
@@ -2237,8 +2314,24 @@ template<int DIM> void GriddingAlgorithm<DIM>::getGriddingParameters(
     * will meet the ghost cell constraint.
     */
    smallest_patch = getSmallestPatchSize(level_number);
-   hier::IntVector<DIM> max_ghosts =
-      hierarchy->getPatchDescriptor()->getMaxGhostWidth();
+
+   /*
+    * The buffered tag data counts with ghost width 1, its width unless
+    * resetTagBufferingData() widens it, so that a wider tag buffer
+    * changes neither the patch sizes nor the extension of tags to the
+    * physical boundary.
+    */
+   tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+      hierarchy->getPatchDescriptor();
+   hier::IntVector<DIM> max_ghosts(1);
+   for (int id = 0; id < descriptor->getMaxNumberRegisteredComponents();
+        id++) {
+      if (id != s_buf_tag_indx &&
+          !descriptor->getPatchDataFactory(id).isNull()) {
+         max_ghosts.max(
+            descriptor->getPatchDataFactory(id)->getGhostCellWidth());
+      }
+   }
    max_ghosts = max_ghosts * d_tag_init_strategy->getErrorCoarsenRatio();
    smallest_patch = getSmallestPatchSize(level_number);
    smallest_patch.max(max_ghosts);
@@ -2311,6 +2404,7 @@ template<int DIM> void GriddingAlgorithm<DIM>::printClassData(std::ostream& os) 
    os << "   static data members:" << std::endl;
    os << "      s_tag_indx = " << s_tag_indx << std::endl;
    os << "      s_buf_tag_indx = " << s_buf_tag_indx << std::endl;
+   os << "      s_buf_tag_ghost_width = " << s_buf_tag_ghost_width << std::endl;
    os << "GriddingAlgorithm<DIM>: this = "
       << (GriddingAlgorithm<DIM>*)this << std::endl;
    os << "d_object_name = " << d_object_name << std::endl;
