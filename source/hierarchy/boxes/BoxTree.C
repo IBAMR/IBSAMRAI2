@@ -29,6 +29,13 @@ namespace SAMRAI {
    namespace hier {
 
 /*
+ * BoxGraphUtilities.h includes this file, through BoxList.C, before it
+ * declares BoxGraphUtilities, when INCLUDE_TEMPLATE_IMPLEMENTATION is
+ * defined.
+ */
+template<int DIM> struct BoxGraphUtilities;
+
+/*
  * ************************************************************************
  *
  * ctors and dtor
