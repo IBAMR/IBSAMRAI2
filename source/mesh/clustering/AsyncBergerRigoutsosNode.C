@@ -1414,9 +1414,9 @@ void AsyncBergerRigoutsosNode<DIM>::makeLocalTagHistogram()
 
          for (pdat::CellIterator<DIM> ci(intersection); ci; ci++) {
             if ( tag_data(*ci) == d_common->tag_val ) {
-               const int *hi = (int*)( *ci - d_box.lower() );
+               const hier::IntVector<DIM> hi = *ci - d_box.lower();
                for ( d=0; d<DIM; ++d ) {
-                  ++(d_histogram[d][hi[d]]);
+                  ++(d_histogram[d][hi(d)]);
                }
             }
          }
