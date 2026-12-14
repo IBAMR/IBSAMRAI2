@@ -149,7 +149,7 @@ template<int DIM> int HierarchyNodeDataOpsInteger<DIM>::numberOfEntries(
 	 tbox::Pointer<hier::PatchLevel<DIM> > level =
             d_hierarchy->getPatchLevel(ln);
          const int npatches = level->getNumberOfPatches();
-#ifdef DEBUG_CHECK_ASSERTIONa
+#ifdef DEBUG_CHECK_ASSERTIONS
          TBOX_ASSERT(npatches == d_nonoverlapping_node_boxes[ln].getSize());
 #endif
          for (int il = 0; il < npatches; il++) {

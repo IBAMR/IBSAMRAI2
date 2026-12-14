@@ -1057,7 +1057,7 @@ void AsyncBergerRigoutsosNode<DIM>::broadcastAcceptability_start()
                          ;
 
    if ( d_common->rank == d_owner ) {
-#ifdef DEBUG_CHECK_ASSERTION
+#ifdef DEBUG_CHECK_ASSERTIONS
       TBOX_ASSERT( d_box_acceptance == rejected_by_calculation ||
                    d_box_acceptance == accepted_by_calculation ||
                    ( d_parent == NULL && d_box_acceptance == hasnotag_by_owner )
@@ -3098,7 +3098,7 @@ int AsyncBergerRigoutsosNode<DIM>::getNumBoxesGenerated() const
 template<int DIM>
 const hier::LayerNodeSet<DIM> &AsyncBergerRigoutsosNode<DIM>::getNewNodes() const
 {
-#ifdef DEBUG_CHECK_ASSERTION
+#ifdef DEBUG_CHECK_ASSERTIONS
    if ( d_wait_phase != completed ) {
       TBOX_ERROR("Cannot get results until algorithm completes running.");
    }
@@ -3112,7 +3112,7 @@ template<int DIM>
 const typename hier::LayerEdgeSet<DIM>::Connectivity
 &AsyncBergerRigoutsosNode<DIM>::getNewCnect() const
 {
-#ifdef DEBUG_CHECK_ASSERTION
+#ifdef DEBUG_CHECK_ASSERTIONS
    if ( d_wait_phase != completed ) {
       TBOX_ERROR("Cannot get results until algorithm completes running.");
    }
