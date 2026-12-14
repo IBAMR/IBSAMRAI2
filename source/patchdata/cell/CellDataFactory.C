@@ -17,6 +17,8 @@
 #include "CellGeometry.h"
 #include "Patch.h"
 
+#include <typeinfo>
+
 #ifdef DEBUG_NO_INLINE
 #include "CellDataFactory.I"
 #endif
@@ -160,6 +162,20 @@ bool CellDataFactory<DIM,TYPE>::validCopyTo(
    return(valid_copy);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory class.                                            *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM, class TYPE>
+bool CellDataFactory<DIM,TYPE>::hasSameDataTypeAndCentering(
+   const hier::PatchDataFactory<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
+}
 
 }
 }

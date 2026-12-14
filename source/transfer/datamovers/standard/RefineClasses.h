@@ -32,9 +32,9 @@ namespace SAMRAI {
  * RefineAlgorithm<DIM> classes to manage a set of refinement data items 
  * that describe interpatch communication of patch data on an AMR hierarchy.  
  * Specifically, this class organizes these items into equivalence clases.
- * Two items are equivalent if their source and destination data represent 
- * the same data types and have the same ghost cell widths, respectively,
- * and their variable fill patterns are the same.
+ * Two items are equivalent if their source, destination, and scratch data
+ * have the same data types, centerings, and ghost cell widths, and their
+ * variable fill patterns are the same.
  */
 
 template<int DIM> class RefineClasses : public tbox::DescribedClass
@@ -169,11 +169,11 @@ private:
       tbox::Pointer< hier::PatchDescriptor<DIM> > pd) const;
 
    /*
-    * Function to compare destination and source pair in data item to previously
-    * registered pairs, to determine if they are equivalent to an operation
-    * already registered with this algorithm.  Equivalence is defined as
-    * representing the same data type and having the same ghost cell widths,
-    * and the same variable fill pattern.
+    * Function to compare the destination, source, and scratch data in a data
+    * item with those of previously registered items, to determine if they
+    * are equivalent to an operation already registered with this algorithm.
+    * Equivalence is defined as having the same data types, centerings, and
+    * ghost cell widths, and the same variable fill pattern.
     * If the operation is equivalence to an equivalence class that has
     * been previously found, an integer identifier for that equivalence
     * class is returned.  If not it returns -1, an invalid equivalence index.
