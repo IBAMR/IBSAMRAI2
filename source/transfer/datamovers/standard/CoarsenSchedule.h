@@ -15,7 +15,10 @@
 #define included_iostream
 #include <iostream>
 #endif
+#include <vector>
 
+#include "BoxGeometry.h"
+#include "BoxList.h"
 #include "IntVector.h"
 #include "ComponentSelector.h"
 #include "PatchLevel.h"
@@ -239,12 +242,34 @@ private:
    /*!
     * @brief Function that constructs schedule transactions that
     * move data from source patch on source level to destination patch
-    * on destination level.
+    * on destination level.  If shifts is not NULL, only the given periodic
+    * shifts of the source patch are used, and the unshifted source patch
+    * is not.
     */
-   void constructScheduleTransactions(tbox::Pointer< hier::PatchLevel<DIM> > dst_level,
-                                      int dst_patch_id,
-                                      tbox::Pointer< hier::PatchLevel<DIM> > src_level,
-                                      int src_patch_id);
+   void constructScheduleTransactions(
+      tbox::Pointer< hier::PatchLevel<DIM> > dst_level,
+      int dst_patch_id,
+      tbox::Pointer< hier::PatchLevel<DIM> > src_level,
+      int src_patch_id,
+      const tbox::List< hier::IntVector<DIM> >* shifts);
+
+   /*!
+    * @brief Construct the transactions from the periodic images of
+    * temporary coarse patches that the temporary level does not list and
+    * that own border data of the given destination patch.
+    */
+   void constructUnlistedImageTransactions(int dst_patch_id);
+
+   /*!
+    * @brief Find the border data that the source cells within one cell of
+    * the given fill box own (see hier::BoxGeometry).  The fill box is in
+    * the destination index space.
+    */
+   void findOwnedBorderData(
+      tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+      const hier::Box<DIM>& dst_fill_box,
+      const hier::BoxGeometry<DIM>& dst_geometry,
+      const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const;
 
    /*!
     * @brief Utility function to set up local copies of patch data source, 
@@ -340,6 +365,15 @@ private:
    bool d_fill_coarse_data;
    tbox::Pointer< RefineAlgorithm<DIM> > d_precoarsen_refine_algorithm;
    tbox::Pointer< RefineSchedule<DIM> > d_precoarsen_refine_schedule;
+
+   /*!
+    * The border data owned by the source cells near the destination patch
+    * with index d_owned_dst_patch_id, for each equivalence class, while the
+    * transactions are constructed.
+    */
+   int d_owned_dst_patch_id;
+   std::vector< tbox::Array< hier::BoxList<DIM> > > d_owned_border_data;
+   std::vector<bool> d_found_owned_border_data;
 
    /*!
     * Timer objects for performance measurement.
