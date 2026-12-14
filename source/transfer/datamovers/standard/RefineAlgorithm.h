@@ -569,6 +569,9 @@ public:
     * is performed when this routine is called to prevent potential errors or
     * unexpected behavior. 
     *
+    * The fill pattern of each item must be the same pattern as when the
+    * schedule was created (see VariableFillPattern::isSamePatternAs()).
+    *
     * @param schedule  tbox::Pointer to refine schedule, which cannot be null.
     */
    void resetSchedule(tbox::Pointer< xfer::RefineSchedule<DIM> > schedule) const;
