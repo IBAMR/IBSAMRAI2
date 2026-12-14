@@ -206,6 +206,10 @@ public:
     * In general, this function is 
     * called by a RefineAlgorithm<DIM> object.
     *
+    * If the schedule fills a level from itself, an item whose source and
+    * scratch data are the same must keep them the same, unless no fill box
+    * of a patch meets that patch's own source data.
+    *
     * @param refine_classes  Pointer to structure containing patch data and
     *                        operator information.  In general, this is
     *                        constructed by the calling RefineAlgorithm<DIM>
@@ -593,6 +597,12 @@ private:
    tbox::Pointer< xfer::RefineClasses<DIM> > d_refine_classes;
    int d_number_refine_items;
    const typename xfer::RefineClasses<DIM>::Data** d_refine_items;
+
+   /*!
+    * For each refine item, whether the schedule leaves out a nonempty copy
+    * from a patch to itself.
+    */
+   tbox::Array<bool> d_omits_copies_within_patches;
 
    /*!
     * Cached pointer to the destination patch level.
