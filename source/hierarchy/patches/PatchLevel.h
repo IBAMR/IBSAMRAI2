@@ -29,6 +29,8 @@
 #include "tbox/DescribedClass.h"
 #include "tbox/Timer.h"
 
+#include <utility>
+#include <vector>
 
 #ifndef NULL
 #define NULL 0
@@ -465,6 +467,20 @@ public:
     * using boxes on this level.
     */
    tbox::Pointer< BoxTree<DIM> > getBoxTree();
+
+   /*!
+    * @brief For each patch of dst_level that is not local to this
+    * processor, find the local patches of this level that overlap its box
+    * grown by growth, counting periodic images as getBoxTree() does.
+    * Return the pairs (patch number on dst_level, patch number on this
+    * level), sorted.
+    *
+    * The levels must be in the same index space, and growth must be
+    * nonnegative.
+    */
+   std::vector< std::pair<int,int> > findRemotePatchOverlaps(
+      PatchLevel<DIM>& dst_level,
+      const IntVector<DIM>& growth);
 
    /**
     * Returns pointer to BinaryTree 
