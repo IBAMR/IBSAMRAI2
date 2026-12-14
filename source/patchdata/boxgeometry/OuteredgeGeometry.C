@@ -406,6 +406,23 @@ OuteredgeGeometry<DIM>::restrictOverlapToOwnedData(
    return(overlap);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Outeredge data: use the edge geometry.                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+OuteredgeGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxList<DIM>& boxes) const
+{
+   const EdgeGeometry<DIM> geometry(d_box, d_ghosts);
+   return(geometry.removeOverlapOnBoxes(overlap, boxes));
+}
+
 }
 }
 #endif
