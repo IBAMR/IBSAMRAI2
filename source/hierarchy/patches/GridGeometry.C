@@ -314,7 +314,7 @@ template<int DIM> void GridGeometry<DIM>::findPatchesTouchingBoundaries(
 
                /*
                 * A side touches the boundary if a cell just beyond it is
-                * outside the domain and its periodic images, while the next
+                * outside the domain and its periodic images, and the next
                 * cell toward the patch in this direction is inside them.
                 */
                for (int side = 0; side < 2; side++) {
