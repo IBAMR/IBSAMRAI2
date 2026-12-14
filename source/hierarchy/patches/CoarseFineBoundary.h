@@ -211,8 +211,8 @@ public:
     * @brief Get an array of boundary boxes of a given type
     * for a specified patch.
     *
-    * The specified patch must exist in the level used to compute
-    * the internal state or it is an error.
+    * The specified patch must be a local patch of the level used to
+    * compute the internal state, or it is an error.
     *
     * @param patch_num     Patch number
     * @param boundary_type Boundary box type (see BoundaryBox class).
@@ -227,8 +227,8 @@ public:
     * @brief Get an array of node boundary boxes for a specified patch
     *        (see BoundaryBox class).
     *
-    * The specified patch must exist in the level used to compute
-    * the internal state or it is an error.
+    * The specified patch must be a local patch of the level used to
+    * compute the internal state, or it is an error.
     *
     * @param patch_num     Patch number
     * @param block_num     Block number (defaults to 0 for non-multiblock case)
@@ -242,8 +242,8 @@ public:
     *        (see BoundaryBox class).
     *
     * Note that edge boxes are only meaningful if problem dimension is > 1.
-    * The specified patch must exist in the level used to compute
-    * the internal state or it is an error.
+    * The specified patch must be a local patch of the level used to
+    * compute the internal state, or it is an error.
     *
     * @param patch_num     Patch number
     * @param block_num     Block number (defaults to 0 for non-multiblock case)
@@ -257,8 +257,8 @@ public:
     *        (see BoundaryBox class).
     *
     * Note that face boxes are only meaningful if problem dimension is > 2.
-    * The specified patch must exist in the level used to compute
-    * the internal state or it is an error.
+    * The specified patch must be a local patch of the level used to
+    * compute the internal state, or it is an error.
     *
     * @param patch_num     Patch number
     * @param block_num     Block number (defaults to 0 for non-multiblock case)
@@ -294,6 +294,20 @@ private:
    void addPeriodicImageBoxes(
       BoxArray<DIM>& boxes,
       const tbox::Array<tbox::List<IntVector<DIM> > >& shifts);
+
+   /*!
+    * @brief Record the numbers of the local patches of level, for block
+    * block_number.
+    */
+   void setLocalPatches(
+      const int block_number,
+      const PatchLevel<DIM>& level);
+
+   /*!
+    * @brief Return true if patch patch_num of block block_number is
+    * local; otherwise, return false.
+    */
+   bool isLocalPatch(const int block_number, const int patch_num) const;
 
    /*!
     * @brief Number of patches on the level for which coarse-fine
@@ -339,6 +353,12 @@ private:
     * GridGeometry<DIM>::computeBoundaryGeometry.
     */
    tbox::Array< tbox::Array< tbox::Array< BoundaryBox<DIM> > > > d_boundary_boxes;
+
+   /*!
+    * @brief For each block, the numbers of the local patches, in
+    * increasing order.
+    */
+   tbox::Array< tbox::Array<int> > d_local_patches;
 
 
 };
