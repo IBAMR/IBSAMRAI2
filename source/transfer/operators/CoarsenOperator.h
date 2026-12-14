@@ -92,9 +92,10 @@ public:
 
    /**
     * Return the priority of this operator relative to other coarsening
-    * operators.  The SAMRAI transfer routines guarantee that coarsening
-    * using operators with lower priority will be performed before those
-    * with higher priority.
+    * operators.  Within an equivalence class, a coarsen schedule applies
+    * operators with lower priority first.  It applies the classes in the
+    * order they were created, so priority does not order operators in
+    * different classes.
     */
    virtual int getOperatorPriority() const = 0;
 

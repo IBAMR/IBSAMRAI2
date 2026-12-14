@@ -102,10 +102,9 @@ public:
 
    /**
     * Insert a data item into the refine data list for the proper 
-    * equivalence class.  Items are inserted in order of operator
-    * priority so that communication algorithms apply refinement operators
-    * with the lowest numerical priority before those with higher numerical
-    * priority.
+    * equivalence class.  Items within a class are sorted by operator
+    * priority.  Refine schedules apply the classes in the order they were
+    * created, so priority does not order items in different classes.
     *
     * If a null patch descriptor argument is passed (or ommitted), the descriptor
     * associated with the variable database Singleton object will be used to 
