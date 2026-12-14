@@ -16,6 +16,7 @@
 #define included_iostream
 #include <iostream>
 #endif
+#include <vector>
 
 #include <vector>
 
@@ -360,12 +361,25 @@ private:
                                double fill_time) const;
 
    /*!
-    * @brief Copy the scratch space into the destination space.
+    * @brief Copy the data that the schedule fills from the scratch space
+    * into the destination space.
     *
-    * If the scratch and destination spaces are the same,
-    * then no copying is performed.
+    * If physical_boundary_filled is true, the data on the boxes given to
+    * the physical boundary routine are copied too.  If the scratch and
+    * destination spaces are the same, then no copying is performed.
     */
-   void copyScratchToDestination(tbox::Pointer< hier::PatchLevel<DIM> > level) const;
+   void copyScratchToDestination(tbox::Pointer< hier::PatchLevel<DIM> > level,
+                                 bool physical_boundary_filled) const;
+
+   /*!
+    * @brief Copy the scratch data of one patch on its fill boxes, and on
+    * the boxes given to the physical boundary routine if
+    * physical_boundary_filled is true, into the destination data.
+    */
+   void copyFilledData(const tbox::Pointer< hier::Patch<DIM> >& patch,
+                       const int dst_id,
+                       const int src_id,
+                       const bool physical_boundary_filled) const;
 
    /*!
     * @brief Refine scratch data between coarse and fine patch levels.
@@ -675,9 +689,16 @@ private:
 
    /*!
     * Whether this schedule fills a temporary coarse level for another
-    * schedule.
+    * schedule.  Such a schedule ignores the variable fill patterns.
     */
    bool d_recursive_schedule;
+
+   /*!
+    * The fill boxes of the local patches of the destination level, indexed
+    * by patch number, when the fill string is not "DEFAULT_FILL".  Empty
+    * otherwise, which means that the whole scratch space is copied.
+    */
+   std::vector< hier::BoxList<DIM> > d_dst_fill_boxes;
 
    /*!
     * The local destination patches of a schedule that is not recursive and
