@@ -546,6 +546,30 @@ template<int DIM> bool BoxUtilities<DIM>::extendBoxToDomainBoundary(
                box_lo = tbox::MathUtilities<int>::Min(box_lo, lb().upper(id)+1);
             }
 
+            // Stop the face before any cell outside the domain that lies
+            // across from the part of the face inside the domain.
+            if (box_lo < box.lower(id)) {
+               Box<DIM> face_box(box);
+               face_box.upper(id) = box.lower(id);
+
+               BoxList<DIM> face_boxes(face_box);
+               face_boxes.intersectBoxes(domain);
+
+               for (typename BoxList<DIM>::Iterator fb(face_boxes); fb; fb++) {
+                  Box<DIM> test_box(fb());
+                  test_box.lower(id) = test_ghost_box.lower(id);
+                  test_box.upper(id) = box.lower(id)-1;
+
+                  outside_boxes = outside_domain;
+                  outside_boxes.intersectBoxes(test_box);
+
+                  for (lb=outside_boxes.listStart(); lb; lb++) {
+                     box_lo = tbox::MathUtilities<int>::Max(box_lo,
+                                                            lb().upper(id)+1);
+                  }
+               }
+            }
+
             // Test whether upper end of ghost box extends outside domain
             test_region = test_ghost_box;
             test_region.lower(id) = box.upper(id)+1;
@@ -556,6 +580,30 @@ template<int DIM> bool BoxUtilities<DIM>::extendBoxToDomainBoundary(
             int box_hi = box.upper(id);
             for (lb=outside_boxes.listStart(); lb; lb++) {
                box_hi = tbox::MathUtilities<int>::Max(box_hi, lb().lower(id)-1);
+            }
+
+            // Stop the face before any cell outside the domain that lies
+            // across from the part of the face inside the domain.
+            if (box_hi > box.upper(id)) {
+               Box<DIM> face_box(box);
+               face_box.lower(id) = box.upper(id);
+
+               BoxList<DIM> face_boxes(face_box);
+               face_boxes.intersectBoxes(domain);
+
+               for (typename BoxList<DIM>::Iterator fb(face_boxes); fb; fb++) {
+                  Box<DIM> test_box(fb());
+                  test_box.lower(id) = box.upper(id)+1;
+                  test_box.upper(id) = test_ghost_box.upper(id);
+
+                  outside_boxes = outside_domain;
+                  outside_boxes.intersectBoxes(test_box);
+
+                  for (lb=outside_boxes.listStart(); lb; lb++) {
+                     box_hi = tbox::MathUtilities<int>::Min(box_hi,
+                                                            lb().lower(id)-1);
+                  }
+               }
             }
 
             if (!out_val) {

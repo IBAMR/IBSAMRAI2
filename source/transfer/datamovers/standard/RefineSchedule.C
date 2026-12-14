@@ -716,7 +716,7 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
              * with a single box.  Then, we coarsen this bounding box.
              * After intersecting the bounding box with the physical
              * domain (either coarse level or sheared for periodic shifts),
-             * we extend any of the resulting boxes to the physical
+             * the resulting boxes are extended to the boundary of that
              * domain to avoid bizarre intersections of the ghost cell
              * regions with the domain boundary.  Finally, we add the
              * coarse box(es) and coarse-to-fine mapping information
@@ -737,7 +737,7 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 
 	       (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
 					  coarse_boxes,
-					  coarser_physical_domain,
+					  coarser_shear_domain,
 					  d_max_scratch_gcw);
 
 	       for (typename hier::BoxList<DIM>::Iterator b(coarse_boxes); b; b++) {
@@ -749,7 +749,7 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 
 	       (void) hier::BoxUtilities<DIM>::extendBoxToDomainBoundary(
 					  coarser_fill_bounding_box,
-					  coarser_physical_domain,
+					  coarser_shear_domain,
 					  d_max_scratch_gcw);
 
 	       coarse_box_list.appendItem(coarser_fill_bounding_box);
