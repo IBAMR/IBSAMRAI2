@@ -88,7 +88,8 @@ template<int DIM> void HierarchyFaceDataOpsInteger<DIM>::resetLevels(
 }
 
 template<int DIM>
-void HierarchyFaceDataOpsInteger<DIM>::maybeResetOverlappingBoxLists() const
+void
+HierarchyFaceDataOpsInteger<DIM>::buildNonoverlappingBoxListsIfNeeded() const
 {
    if (d_nonoverlapping_face_boxes[0].size() > 0)
       return;
@@ -143,7 +144,7 @@ template<int DIM> int HierarchyFaceDataOpsInteger<DIM>::numberOfEntries(
    if (interior_only) {
 
       // Only the interior count reads the lists.
-      maybeResetOverlappingBoxLists();
+      buildNonoverlappingBoxListsIfNeeded();
 
       tbox::Pointer< pdat::FaceDataFactory<DIM,int> >
       dfact = d_hierarchy->getPatchDescriptor()->getPatchDataFactory(data_id);
