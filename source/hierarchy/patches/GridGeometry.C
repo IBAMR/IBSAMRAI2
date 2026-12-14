@@ -445,18 +445,25 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForLevel(
 
    if (is_periodic) {
       /*
-       * A patch within the ghost width of a periodic boundary needs shifts
-       * even if it does not touch the boundary.
+       * A schedule copies data across a periodic boundary only from the
+       * images of patches with shifts, so every patch within the fill
+       * depth of a periodic boundary needs them.  A fill of this level
+       * reaches the ghost width G past the boundary.  A fill of the next
+       * finer level that interpolates from this level reaches
+       * ceil(d/r) + s cells past it, where d is the depth on the finer
+       * level, r is the ratio, and s is the refine stencil width, which is
+       * at most G.  With r >= 2, that depth is at most 2G on every level.
        */
-      IntVector<DIM> ghost_width(1);
-      ghost_width.max(level.getPatchDescriptor()->getMaxGhostWidth());
+      IntVector<DIM> fill_depth(1);
+      fill_depth.max(level.getPatchDescriptor()->getMaxGhostWidth());
+      fill_depth *= 2;
       for (int j = 0; j < npatches; j++) {
          shifts[j].clearItems();
          computeShiftsForPatch(shifts[j],
                                level.getBoxForPatch(j),
                                physical_domain,
                                periodic_shift,
-                               ghost_width);
+                               fill_depth);
       }
    } else {
       for (int k = 0; k < npatches; k++) {
@@ -479,7 +486,7 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForPatch(
    const Box<DIM>& box, 
    const BoxArray<DIM>& domain, 
    const IntVector<DIM>& periodic_shift,
-   const IntVector<DIM>& ghost_width) const
+   const IntVector<DIM>& depth) const
 {
 
    int num_periodic_dirs = 0;
@@ -517,7 +524,7 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForPatch(
 
             if (need_to_test) {
 
-               // Cells within ghost_width of the box at loc.
+               // Cells within depth of the box at loc.
                Box<DIM> border(box);
 
                tbox::Array<bool> is_upper(codim);
@@ -525,11 +532,11 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForPatch(
                   if (blut->isUpper(loc, codim, j)) {
                      border.lower(dirs[j]) = box.upper(dirs[j]) + 1;
                      border.upper(dirs[j]) =
-                        box.upper(dirs[j]) + ghost_width(dirs[j]);
+                        box.upper(dirs[j]) + depth(dirs[j]);
                      is_upper[j] = true;
                   } else {
                      border.lower(dirs[j]) =
-                        box.lower(dirs[j]) - ghost_width(dirs[j]);
+                        box.lower(dirs[j]) - depth(dirs[j]);
                      border.upper(dirs[j]) = box.lower(dirs[j]) - 1;
                      is_upper[j] = false;
                   }
