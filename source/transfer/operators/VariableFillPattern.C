@@ -12,7 +12,7 @@
 
 #include "VariableFillPattern.h"
 
-#include "tbox/Utilities.h"
+#include <typeinfo>
 
 namespace SAMRAI {
     namespace xfer {
@@ -65,7 +65,8 @@ VariableFillPattern<DIM>::calculateOverlapOnLevel(const hier::BoxGeometry<DIM>& 
 /*
 *************************************************************************
 *                                                                       *
-* A concrete fill pattern class must override this function.            *
+* By default, two fill patterns are the same if they have the same      *
+* class.                                                                *
 *                                                                       *
 *************************************************************************
 */
@@ -74,11 +75,7 @@ template<int DIM>
 bool VariableFillPattern<DIM>::isSamePatternAs(
    const VariableFillPattern<DIM>& other) const
 {
-   NULL_USE(other);
-   TBOX_ERROR("VariableFillPattern<DIM>::isSamePatternAs():  the concrete"
-              << "\nfill pattern class must override this function."
-              << std::endl);
-   return(false);
+   return(typeid(other) == typeid(*this));
 }
 
 template<int DIM>

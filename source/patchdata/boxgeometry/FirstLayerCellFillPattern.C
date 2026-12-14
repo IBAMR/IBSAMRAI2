@@ -15,8 +15,6 @@
 #include "CellGeometry.h"
 #include "tbox/Utilities.h"
 
-#include <typeinfo>
-
 namespace SAMRAI {
     namespace pdat {
 
@@ -117,21 +115,6 @@ template<int DIM>
 const std::string& FirstLayerCellFillPattern<DIM>::getPatternName() const
 {
    return (s_name_id);
-}
-
-/*
-*************************************************************************
-*                                                                       *
-* Compare the fill pattern class.                                       *
-*                                                                       *
-*************************************************************************
-*/
-
-template<int DIM>
-bool FirstLayerCellFillPattern<DIM>::isSamePatternAs(
-   const xfer::VariableFillPattern<DIM>& other) const
-{
-   return(typeid(other) == typeid(*this));
 }
 
 }

@@ -81,13 +81,6 @@ public:
     */
    const std::string& getPatternName() const;
 
-   /*!
-    * Return true if other has the same class as this fill pattern;
-    * otherwise, return false.
-    */
-   bool isSamePatternAs(
-      const xfer::VariableFillPattern<DIM>& other) const;
-
 
 private:
    FirstLayerNodeFillPattern(

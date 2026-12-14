@@ -15,8 +15,6 @@
 #include "CellGeometry.h"
 #include "tbox/Utilities.h"
 
-#include <typeinfo>
-
 namespace SAMRAI {
     namespace pdat {
 
@@ -126,20 +124,6 @@ const std::string& FirstLayerCellNoCornersFillPattern<DIM>::getPatternName() con
    return (s_name_id);
 }
 
-/*
-*************************************************************************
-*                                                                       *
-* Compare the fill pattern class.                                       *
-*                                                                       *
-*************************************************************************
-*/
-
-template<int DIM>
-bool FirstLayerCellNoCornersFillPattern<DIM>::isSamePatternAs(
-   const xfer::VariableFillPattern<DIM>& other) const
-{
-   return(typeid(other) == typeid(*this));
-}
 
 }
 }
