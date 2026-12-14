@@ -26,6 +26,12 @@
 namespace SAMRAI {
    namespace hier {
 
+/*
+ * BoxTreeNode.h includes this file, through BoxList.C, before it declares
+ * BoxTreeNode, when INCLUDE_TEMPLATE_IMPLEMENTATION is defined.
+ */
+template<int DIM> class BoxTreeNode;
+
 
 /*!
  * Class BoxTree is a utility class that provides functionality

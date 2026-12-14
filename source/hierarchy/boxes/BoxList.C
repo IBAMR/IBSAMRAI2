@@ -13,10 +13,13 @@
 #include "BoxList.h"
 
 #include "BoxArray.h"
+#include "BoxTree.h"
 #include "Index.h"
-#ifdef DEBUG_CHECK_ASSERTIONS
+#include "tbox/Pointer.h"
 #include "tbox/Utilities.h"
-#endif
+
+#include <climits>
+#include <cstdint>
 
 #ifdef DEBUG_NO_INLINE
 #include "BoxList.I"
@@ -24,6 +27,12 @@
 
 namespace SAMRAI {
    namespace hier {
+
+/*
+ * BoxTree.h includes this file, through BoxArray.h, before it declares
+ * BoxTree, when INCLUDE_TEMPLATE_IMPLEMENTATION is defined.
+ */
+template<int DIM> class BoxTree;
 
 
 /*
@@ -306,46 +315,243 @@ template<int DIM> void BoxList<DIM>::intersectBoxes(const BoxList<DIM>& boxes)
 /*
 *************************************************************************
 *                                                                       *
-* Coalesce boxes on the list where possible.  The resulting box list    *
-* will contain a non-overlapping set of boxes covering the identical    *
-* region of index space covered by the original list.  Two boxes may be *
-* coalesced if their union is a box (recall that union is not closed    *
-* over boxes), and they have a non-empty intersection or they are       *
-* adjacent to each other in index space.  Empty boxes on the list are   *
-* removed during this process.  Also, the boxes are coalesced in the    *
-* order in which they appear on the list.  No attempt is made to        *
-* coalesce boxes in any particular way (e.g., to achieve the smallest   *
-* number of boxes).                                                     *
+* Coalesce boxes on the list where possible.                            *
 *                                                                       *
 *************************************************************************
 */
 
 template<int DIM> void BoxList<DIM>::coalesceBoxes()
 {
-   typename BoxList<DIM>::Iterator tb = this ->listStart();
-   while (tb) {
-
-      bool found_match = false;
-
-      typename BoxList<DIM>::Iterator tb2 = tb;
-      tb2++;
-
-      while (!found_match && tb2) {
-
-         if ( tb2().coalesceWith(tb()) ) {
-            found_match = true;
-            this ->removeItem(tb);
-         }
-
-         tb2++;
-      }
-
-      if (found_match) {
-         tb = this ->listStart();
-      } else {
-         tb++;
+   typename BoxList<DIM>::Iterator lb(*this);
+   while (lb) {
+      typename BoxList<DIM>::Iterator item = lb;
+      lb++;
+      if (item().empty()) {
+         this ->removeItem(item);
       }
    }
+
+   const int nboxes = this ->getNumberOfItems();
+   if (nboxes < 2) {
+      return;
+   }
+
+   const BoxArray<DIM> original_boxes(*this);
+   tbox::Array< Box<DIM> > boxes(nboxes);
+   Box<DIM> bounding_box;
+   for (int ib = 0; ib < nboxes; ib++) {
+      boxes[ib] = original_boxes[ib];
+      bounding_box += boxes[ib];
+   }
+
+   /*
+    * next and prev link the boxes that have not been merged away, in
+    * list order, starting from head.  find_owner(ib) is the box that now
+    * contains box ib, or ib itself.
+    */
+   tbox::Array<int> next(nboxes);
+   tbox::Array<int> prev(nboxes);
+   tbox::Array<int> owner(nboxes);
+   for (int ib = 0; ib < nboxes; ib++) {
+      next[ib] = ib+1;
+      prev[ib] = ib-1;
+      owner[ib] = ib;
+   }
+   next[nboxes-1] = -1;
+   int head = 0;
+
+   /*
+    * Pointing each box on the way at its grandparent shortens the chains
+    * of merged boxes, as in a union-find structure.
+    */
+   auto find_owner = [&owner](int ib) {
+      while (owner[ib] != ib) {
+         owner[ib] = owner[owner[ib]];
+         ib = owner[ib];
+      }
+      return(ib);
+   };
+
+   auto can_coalesce = [&boxes](const int ib, const int jb) {
+      Box<DIM> box(boxes[ib]);
+      return(box.coalesceWith(boxes[jb]));
+   };
+
+   /*
+    * A list shorter than min_boxes_for_tree is searched directly, since
+    * building and querying a BoxTree cost more than they save there.
+    * Neither is a BoxTree used when the bounding box of the list, grown
+    * by one cell, reaches past INT_MAX/2 cells from the origin or spans
+    * more than INT_MAX/2 cells in some direction.  BoxTreeNode finds the
+    * midpoint of a span by adding its two ends, and BoxTree adds a bin
+    * size of up to the span to the span, so either sum could otherwise
+    * overflow.
+    */
+   const int min_boxes_for_tree = 64;
+   bool use_tree = (nboxes >= min_boxes_for_tree);
+   for (int id = 0; id < DIM; id++) {
+      const std::int64_t lower =
+         static_cast<std::int64_t>(bounding_box.lower(id)) - 1;
+      const std::int64_t upper =
+         static_cast<std::int64_t>(bounding_box.upper(id)) + 1;
+      if ( (lower < -(INT_MAX/2)) || (upper > INT_MAX/2) ||
+           (upper - lower + 1 > INT_MAX/2) ) {
+         use_tree = false;
+      }
+   }
+
+   /*
+    * The tree contains the boxes listed in tree_ids, as they were when it
+    * was built.  A box merged away after that stays in the tree, so a
+    * box that keeps growing finds more and more of the boxes merged into
+    * it.  The tree is rebuilt from the remaining boxes once the searches
+    * have found four times as many merged-away boxes as the tree has,
+    * so the rebuilds cost less than the searches they shorten.
+    */
+   tbox::Pointer< BoxTree<DIM> > tree;
+   tbox::Array<int> tree_ids;
+   int merged_away_found = 0;
+   auto build_tree = [&]() {
+      int ntree = 0;
+      for (int kb = head; kb >= 0; kb = next[kb]) {
+         ntree++;
+      }
+      BoxArray<DIM> tree_boxes(ntree);
+      tree_ids.resizeArray(ntree);
+      int i = 0;
+      for (int kb = head; kb >= 0; kb = next[kb]) {
+         tree_boxes[i] = boxes[kb];
+         tree_ids[i] = kb;
+         i++;
+      }
+      tree = new BoxTree<DIM>(tree_boxes);
+      merged_away_found = 0;
+   };
+   if (use_tree) {
+      build_tree();
+   }
+
+   /*
+    * Return the first box after lower and before upper that may be
+    * coalesced with box ib, or -1 if there is none.  lower is -1 or a
+    * box that has not been merged away.  Only boxes that overlap or
+    * touch box ib may be coalesced with it.
+    */
+   tbox::Array<int> indices;
+   auto find_partner = [&](const int ib, const int lower, const int upper) {
+      if (!use_tree) {
+         const int start = (lower < 0) ? head : next[lower];
+         for (int jb = start; (jb >= 0) && (jb < upper); jb = next[jb]) {
+            if (can_coalesce(ib, jb)) {
+               return(jb);
+            }
+         }
+         return(-1);
+      }
+      if (merged_away_found > 4*tree_ids.getSize()) {
+         build_tree();
+      }
+      Box<DIM> grown(boxes[ib]);
+      grown.grow(IntVector<DIM>(1));
+      tree->findOverlapIndices(indices, grown);
+      int partner = upper;
+      for (int i = 0; i < indices.getSize(); i++) {
+         const int kb = tree_ids[indices[i]];
+         const int jb = find_owner(kb);
+         if (jb != kb) {
+            merged_away_found++;
+         }
+         if ( (lower < jb) && (jb < partner) && (jb != ib)
+              && can_coalesce(ib, jb) ) {
+            partner = jb;
+         }
+      }
+      return( (partner < upper) ? partner : -1 );
+   };
+
+   auto merge_into = [&](const int kb, const int jb) {
+      const bool coalesced = boxes[jb].coalesceWith(boxes[kb]);
+#ifdef DEBUG_CHECK_ASSERTIONS
+      TBOX_ASSERT(coalesced);
+#endif
+      NULL_USE(coalesced);
+      owner[kb] = jb;
+      if (prev[kb] >= 0) {
+         next[prev[kb]] = next[kb];
+      }
+      if (next[kb] >= 0) {
+         prev[next[kb]] = prev[kb];
+      }
+      if (kb == head) {
+         head = next[kb];
+      }
+   };
+
+   /*
+    * The result is the same as merging the first box that may be
+    * coalesced with a later box into the first such later box and then
+    * starting again from the front of the list.  When box ib is merged
+    * into box jb, no box before ib may be coalesced with a box other
+    * than jb.  So the boxes before ib that may now be coalesced with jb
+    * are merged into it in list order, and the search resumes after ib.
+    */
+   bool merged = false;
+   int ib = 0;
+   while (ib >= 0) {
+      int jb = next[ib];
+      if ( (jb >= 0) && !can_coalesce(ib, jb) ) {
+         // next[ib] was just checked, so search after it.
+         jb = find_partner(ib, jb, nboxes);
+      }
+      const int first = ib;
+      ib = next[ib];
+      if (jb < 0) {
+         continue;
+      }
+
+      merged = true;
+      merge_into(first, jb);
+
+      /*
+       * Boxes before first remain only if head comes before it.
+       */
+      int kb = (head < first) ? find_partner(jb, -1, first) : -1;
+      while (kb >= 0) {
+         merge_into(kb, jb);
+         kb = (head < first) ? find_partner(jb, -1, first) : -1;
+      }
+   }
+
+   if (merged) {
+      int kb = 0;
+      lb = typename BoxList<DIM>::Iterator(*this);
+      while (lb) {
+         typename BoxList<DIM>::Iterator item = lb;
+         lb++;
+         if (owner[kb] == kb) {
+            item() = boxes[kb];
+         } else {
+            this ->removeItem(item);
+         }
+         kb++;
+      }
+   }
+
+#ifdef DEBUG_CHECK_ASSERTIONS
+   /*
+    * No two boxes in the result may be coalesced.  The check compares
+    * every pair, so it is skipped for long results.
+    */
+   if (this ->getNumberOfItems() <= 1000) {
+      for (typename BoxList<DIM>::Iterator lb1(*this); lb1; lb1++) {
+         typename BoxList<DIM>::Iterator lb2 = lb1;
+         for (lb2++; lb2; lb2++) {
+            Box<DIM> box(lb1());
+            TBOX_ASSERT(!box.coalesceWith(lb2()));
+         }
+      }
+   }
+#endif
 }
 
 /*
