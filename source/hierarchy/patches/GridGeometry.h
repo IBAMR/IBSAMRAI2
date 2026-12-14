@@ -355,19 +355,19 @@ private:
       const IntVector<DIM> &max_data_ghost_width ) const;
 
    /*!
-    * @brief Compute the periodic shifts of a box within ghost_width of a
+    * @brief Compute the periodic shifts of a box within depth of a
     * periodic boundary.
     *
-    * If box lies within ghost_width of a periodic boundary, store in
-    * shifts one shift for each periodic face, edge, or corner of the
-    * domain within ghost_width of box; otherwise, leave shifts empty.
+    * If box lies within depth of a periodic boundary, store in shifts one
+    * shift for each periodic face, edge, or corner of the domain within
+    * depth of box; otherwise, leave shifts empty.
     */
    void computeShiftsForPatch(
       tbox::List< IntVector<DIM> >& shifts,
       const Box<DIM>& box,
       const BoxArray<DIM>& domain,
       const IntVector<DIM>& periodic_shift,
-      const IntVector<DIM>& ghost_width) const;
+      const IntVector<DIM>& depth) const;
 
    /*!
     * Object name used for error reporting purposes.
