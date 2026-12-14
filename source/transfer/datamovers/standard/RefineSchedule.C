@@ -1915,6 +1915,18 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    for (int dp = 0; dp < dst_npatches; dp++) {
 
       if (find_remote_overlaps && !dst_mapping.isMappingLocal(dp)) {
+	 /*
+	  * As for local destination patches, send the border values of the
+	  * unlisted periodic images of local source patches first.
+	  */
+	 if (take_from_owners) {
+	    constructUnlistedImageTransactions(fine_priority_schedule,
+					       coarse_priority_schedule,
+					       fill_boxes[dp].getBoxList(),
+					       dst_level, dp,
+					       src_level,
+					       use_time_interpolation);
+	 }
 	 while (next_overlap < remote_overlaps.size() &&
 		remote_overlaps[next_overlap].first == dp) {
 	    const int sp = remote_overlaps[next_overlap].second;
@@ -1922,7 +1934,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
 					  coarse_priority_schedule,
 					  fill_boxes[dp].getBoxList(),
 					  dst_level, dp,
-					  src_level, sp,
+					  src_level, sp, NULL,
 					  use_time_interpolation);
 	    ++next_overlap;
 	 }
