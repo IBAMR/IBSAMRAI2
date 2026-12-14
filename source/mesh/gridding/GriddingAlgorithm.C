@@ -2013,15 +2013,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::extendTagsToBoundary(
     * Make sure coarsened version of level will accomodate the ghost cell
     * needs of the variables.
     */
-   for (int i = 0; i < DIM; i++) {
-     int extend = extend_ghosts(i)
-       / d_ratio_to_coarser[fine_level_number](i);
-     if ( !((extend_ghosts(i)
-             - extend * d_ratio_to_coarser[fine_level_number](i)) == 0) ) {
-       extend++;
-     }
-     extend_ghosts(i) = extend;
-   }
+   extend_ghosts = hier::IntVector<DIM>::ceilingDivide(
+      extend_ghosts,
+      d_ratio_to_coarser[fine_level_number]);
 
    /*
     * Do not extend tags to a periodic boundary.  A patch within its ghost
@@ -2233,15 +2227,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
 
       t_extend_to_domain_boundary->start();
       hier::BoxList<DIM> level_domain(level->getPhysicalDomain());
-      for (int i = 0; i < DIM; i++) {
-         int extend = extend_ghosts(i)
-            / d_ratio_to_coarser[fine_level_number](i);
-         if ( !((extend_ghosts(i)
-                 - extend * d_ratio_to_coarser[fine_level_number](i)) == 0) ) {
-            extend++;
-         }
-         extend_ghosts(i) = extend;
-      }
+      extend_ghosts = hier::IntVector<DIM>::ceilingDivide(
+         extend_ghosts,
+         d_ratio_to_coarser[fine_level_number]);
 
       /*
        * Do not extend boxes to a periodic boundary, which could take them
@@ -2273,24 +2261,11 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
             smallest_box_to_refine);
          t_grow_boxes_within_domain->stop();
       } else {
-         hier::IntVector<DIM> periodic_dirs(
+         hier::BoxUtilities<DIM>::growBoxesWithinDomainInPeriodicDirections(
+            box_list,
+            d_proper_nesting_boxes[coarse_level_number],
+            smallest_box_to_refine,
             hierarchy->getGridGeometry()->getPeriodicShift());
-
-         bool need_to_grow = false;
-         hier::IntVector<DIM> min_size(1);
-         for (int i = 0; i < DIM; i++) {
-            if (periodic_dirs(i)) {
-               need_to_grow = true;
-               min_size(i) = smallest_box_to_refine(i);
-            }
-         }
-
-         if (need_to_grow) {
-            hier::BoxUtilities<DIM>::growBoxesWithinDomain(
-               box_list,
-               d_proper_nesting_boxes[coarse_level_number],
-               min_size);
-         }
       }
 
       /*
