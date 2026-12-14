@@ -934,7 +934,7 @@ template<int DIM> void BalanceUtilities<DIM>::privateBinPackInOrder(
       const double weight = weights[b];
 
       // First processor, in order, where the box does not fit.  The loops
-      // correct upper_bound() where its test, work <= avg_work - weight,
+      // correct upper_bound() if its test, work <= avg_work - weight,
       // rounds differently from avg_work - (work + weight) >= 0.
       auto it =
          procs.upper_bound(std::make_pair(avg_work - weight, nproc));
