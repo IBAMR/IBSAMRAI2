@@ -490,6 +490,27 @@ template<int DIM> void RefineSchedule<DIM>::reset(
    TBOX_ASSERT(!refine_classes.isNull());
    TBOX_ASSERT(d_refine_classes->checkConsistency(refine_classes));
 #endif
+   const int num_refine_classes =
+      refine_classes->getNumberOfEquivalenceClasses();
+   int iri = 0;
+   for (int nc = 0; nc < num_refine_classes; nc++) {
+      for (typename tbox::List<
+              typename xfer::RefineClasses<DIM>::Data>::Iterator
+              l(refine_classes->getIterator(nc)); l; l++, iri++) {
+         if ((iri < d_omits_copies_within_patches.getSize()) &&
+             d_omits_copies_within_patches[iri] &&
+             (l().d_src != l().d_scratch)) {
+            tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+               d_dst_level->getPatchDescriptor();
+            TBOX_ERROR("RefineSchedule<DIM>::reset():  source and scratch"
+                       << " data that were the same must\nstay the same when"
+                       << " a schedule fills a level from itself: "
+                       << descriptor->mapIndexToName(l().d_src) << ", "
+                       << descriptor->mapIndexToName(l().d_scratch)
+                       << ".\nCreate a new schedule instead." << std::endl);
+         }
+      }
+   }
    setRefineItems(refine_classes);
    findFineBorderData();
    if (!d_coarse_schedule.isNull()) {
@@ -1599,6 +1620,16 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationSchedule(
 #endif
 
    d_owned_dst_patch_id = -1;
+
+   /*
+    * constructScheduleTransactions() records the refine items for which
+    * it leaves out a nonempty copy from a patch to itself.
+    */
+   d_omits_copies_within_patches.resizeArray(d_number_refine_items);
+   for (int iri = 0; iri < d_number_refine_items; iri++) {
+      d_omits_copies_within_patches[iri] = false;
+   }
+
    if (s_schedule_generation_method == "ORIG_NSQUARED") {
 
       generateCommunicationScheduleNSquared(coarse_priority_schedule,
@@ -2546,6 +2577,19 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
 		  }  // if overlap not empty
 
 	       }  // iterate over fill_boxes
+
+	    } else {
+
+               /*
+                * Record the item if the copy left out is not empty, so
+                * that reset() can refuse different source and scratch
+                * data for it.
+                */
+               for (int i = 0; i < num_fill_boxes; i++) {
+                  if (!d_overlaps[i]->isOverlapEmpty()) {
+                     d_omits_copies_within_patches[ritem_count] = true;
+                  }
+               }
 
 	    } // if copy transaction is needed
               // (i.e., not same patch data object)
