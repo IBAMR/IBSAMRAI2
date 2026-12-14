@@ -102,7 +102,8 @@ void MessageStream::printClassData(std::ostream& os) const
    os << "Maximum buffer size = " << d_buffer.size() << std::endl;
    os << "Current buffer size = " << d_current_size << std::endl;
    os << "Current buffer index = " << d_buffer_index << std::endl;
-   os << "Pointer to buffer data = " << d_buffer.getPointer() << std::endl;
+   const void* data = (d_buffer.size() > 0) ? d_buffer.getPointer() : nullptr;
+   os << "Pointer to buffer data = " << data << std::endl;
    os << "Using XDR translation = " << (d_use_xdr ? "true" : "false") << std::endl;
 }
 
@@ -128,7 +129,7 @@ void MessageStream::alignCursor(const int alignment)
 
 void *MessageStream::getPointerAndAdvanceCursor(const int bytes)
 {
-   void *ptr = d_buffer.getPointer(d_buffer_index);
+   void *ptr = static_cast<char *>(getBufferStart()) + d_buffer_index;
    d_buffer_index += bytes;
    if (d_buffer_index > d_current_size) {
       d_current_size = d_buffer_index;
