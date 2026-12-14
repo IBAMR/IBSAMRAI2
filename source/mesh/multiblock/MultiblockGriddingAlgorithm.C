@@ -1350,7 +1350,7 @@ void MultiblockGriddingAlgorithm<DIM>::makeFinerLevel(
                   physical_domain,
                   ratio_to_level_zero,
                   smallest_patch,
-                  getLargestPatchSize(fine_level_number),
+                  largest_patch,
                   patch_cut_factor, extend_ghosts);
 
             }
@@ -1687,27 +1687,16 @@ void MultiblockGriddingAlgorithm<DIM>::findRefinementBoxes(
        * which may introduce overlaps.
        *
        * If overlaps are to be avoided, at the possible expense of constructing
-       * boxes smaller than the minimum patch size, set the
-       * "grow_after_nesting" argument to false in input.  By default, this
-       * argument is true.  If set false, the boxes will not be grown within
-       * the nesting domain and no overlaps will be introduced.
+       * boxes smaller than the minimum patch size, set
+       * "allow_patches_smaller_than_minimum_size_to_prevent_overlaps" to true
+       * in input.  Then the boxes are grown only in periodic directions.
+       * Extension to the boundary can still make boxes overlap.
        */
 
       hier::BoxList<DIM> level_domain(level->getPhysicalDomain());
-      for (int i = 0; i < DIM; i++) {
-         int extend = extend_ghosts(i)
-                      / d_ratio_to_coarser[fine_level_number](i);
-         int modulo = extend_ghosts(i)
-                      % d_ratio_to_coarser[fine_level_number](i);
-         if (modulo) {
-            extend++;
-         }
-         if ( !((extend_ghosts(i)
-                - extend * d_ratio_to_coarser[fine_level_number](i)) == 0) ) {
-            extend++;
-         }
-         extend_ghosts(i) = extend;
-      }
+      extend_ghosts = hier::IntVector<DIM>::ceilingDivide(
+         extend_ghosts,
+         d_ratio_to_coarser[fine_level_number]);
 
       (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
                                  box_list,
@@ -1721,24 +1710,20 @@ void MultiblockGriddingAlgorithm<DIM>::findRefinementBoxes(
                                                    nesting_boxes,
                                                    smallest_box_to_refine);
       }  else {
-         hier::IntVector<DIM> periodic_dirs(
+         hier::BoxUtilities<DIM>::growBoxesWithinDomainInPeriodicDirections(
+            box_list,
+            nesting_boxes,
+            smallest_box_to_refine,
             hierarchy->getGridGeometry()->getPeriodicShift());
-
-         bool need_to_grow = false;
-         hier::IntVector<DIM> min_size(1);
-         for (int i = 0; i < DIM; i++) {
-            if (periodic_dirs(i)) {
-               need_to_grow = true;
-               min_size(i) = smallest_box_to_refine(i);
-            }
-         }
-
-         if (need_to_grow) {
-            hier::BoxUtilities<DIM>::growBoxesWithinDomain(box_list,
-                                                           nesting_boxes,
-                                                           min_size);
-         }
       }
+
+      /*
+       * Growth can leave a box closer to the boundary than the ghost width.
+       */
+      (void) hier::BoxUtilities<DIM>::extendBoxesToDomainBoundary(
+         box_list,
+         level_domain,
+         extend_ghosts);
 
       /*
        * Refine boxes to index space of next finer level and load balance.
@@ -1766,7 +1751,7 @@ void MultiblockGriddingAlgorithm<DIM>::findRefinementBoxes(
          box_list, hierarchy, fine_level_number, physical_domain,
          ratio_to_level_zero,
          smallest_patch,
-         getLargestPatchSize(fine_level_number),
+         largest_patch,
          patch_cut_factor, extend_ghosts);
       t_load_balance_boxes->stop();
 
@@ -2255,7 +2240,7 @@ void MultiblockGriddingAlgorithm<DIM>::regridFinerLevel(
                   fine_level_number, physical_domain,
                   ratio_to_level_zero,
                   smallest_patch,
-                  getLargestPatchSize(fine_level_number),
+                  largest_patch,
                   patch_cut_factor, extend_ghosts);
                t_load_balance_boxes->stop();
             }

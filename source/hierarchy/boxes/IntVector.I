@@ -352,6 +352,24 @@ int IntVector<DIM>::min() const
 }
 
 template<int DIM> inline
+IntVector<DIM> IntVector<DIM>::ceilingDivide(
+   const IntVector<DIM>& numerator,
+   const IntVector<DIM>& denominator)
+{
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(denominator > IntVector<DIM>(0));
+#endif
+   IntVector<DIM> quotient;
+   for (int i = 0; i < DIM; i++) {
+      quotient(i) = numerator(i) / denominator(i);
+      if (numerator(i) % denominator(i) > 0) {
+         quotient(i)++;
+      }
+   }
+   return(quotient);
+}
+
+template<int DIM> inline
 void IntVector<DIM>::max(const IntVector<DIM>& rhs)
 {
    for(int i = 0; i < DIM; i++)
