@@ -148,24 +148,46 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTags(
    const double efficiency_tol, 
    const double combine_tol) const
 {
+   /*
+    * Each histogram box counts tags only in this processor's patches.  A
+    * tree of those patches' boxes lets each histogram box find the
+    * patches that meet it without visiting the others.
+    */
+   const tbox::Array<int>& local_patch_numbers =
+      level->getProcessorMapping().getLocalIndices();
+   const int num_local_patches = local_patch_numbers.getSize();
+   hier::BoxArray<DIM> local_patch_boxes(num_local_patches);
+   for (int lp = 0; lp < num_local_patches; lp++) {
+      local_patch_boxes[lp] =
+         level->getPatch(local_patch_numbers[lp])->getBox();
+   }
+   tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree =
+      new hier::BoxTree<DIM>(local_patch_boxes);
+
    if (   s_tag_reduce_method == "ORIGINAL" 
        || s_tag_reduce_method == "ORIG_FAST_REDUCE") {
       findBoxesContainingTagsOriginal(boxes, level, index, tag_val,
                                       bound_box, min_box, 
-                                      efficiency_tol, combine_tol);
+                                      efficiency_tol, combine_tol,
+                                      local_patch_tree,
+                                      local_patch_numbers);
    }
 
    else if (s_tag_reduce_method == "COMMUNICATOR") {
       findBoxesContainingTagsCommunicators(boxes, level, index, tag_val,
                                            bound_box, min_box, 
                                            efficiency_tol, combine_tol,
-                                           0, tbox::SAMRAI_MPI::commWorld);
+                                           0, tbox::SAMRAI_MPI::commWorld,
+                                           local_patch_tree,
+                                           local_patch_numbers);
    }
 
    else if (s_tag_reduce_method == "BINARY_TREE") {
       findBoxesContainingTagsBinaryTree(boxes, level, index, tag_val,
                                         bound_box, min_box, 
-                                        efficiency_tol, combine_tol, 0);
+                                        efficiency_tol, combine_tol, 0,
+                                        local_patch_tree,
+                                        local_patch_numbers);
    }
 
    else {
@@ -186,10 +208,13 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsOriginal(
    const hier::Box<DIM>& bound_box, 
    const hier::IntVector<DIM>& min_box,
    const double efficiency_tol, 
-   const double combine_tol) const
+   const double combine_tol,
+   const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+   const tbox::Array<int>& local_patch_numbers) const
 {
    t_compute->start();
    HistogramBox<DIM> hist_box(bound_box);
+   hist_box.setLocalPatches(local_patch_tree, local_patch_numbers);
    if (s_tag_reduce_method == "ORIG_FAST_REDUCE") {
       hist_box.setCommunicationMode(
          HistogramBox<DIM>::ORIG_FAST_REDUCE_MODE);
@@ -231,14 +256,18 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsOriginal(
 
             hier::BoxList<DIM> box_list_lft;
             hier::BoxList<DIM> box_list_rgt;
-            findBoxesContainingTags(box_list_lft, 
-                                    level, index, tag_val,
-                                    box_lft, min_box,
-                                    efficiency_tol, combine_tol);
-            findBoxesContainingTags(box_list_rgt, 
-                                    level, index, tag_val,
-                                    box_rgt, min_box,
-                                    efficiency_tol, combine_tol);
+            findBoxesContainingTagsOriginal(box_list_lft,
+                                            level, index, tag_val,
+                                            box_lft, min_box,
+                                            efficiency_tol, combine_tol,
+                                            local_patch_tree,
+                                            local_patch_numbers);
+            findBoxesContainingTagsOriginal(box_list_rgt,
+                                            level, index, tag_val,
+                                            box_rgt, min_box,
+                                            efficiency_tol, combine_tol,
+                                            local_patch_tree,
+                                            local_patch_numbers);
    
             /* 
              * If splitting the bounding box is good,
@@ -294,7 +323,9 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsBinaryTree(
    const hier::IntVector<DIM>& min_box,
    const double efficiency_tol, 
    const double combine_tol,
-   int recurse_level) const
+   int recurse_level,
+   const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+   const tbox::Array<int>& local_patch_numbers) const
 {
    if ( recurse_level == 0 ) t_cluster->start();
 
@@ -311,6 +342,7 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsBinaryTree(
 
       t_compute->start();
       HistogramBox<DIM> hist_box(bound_box);
+      hist_box.setLocalPatches(local_patch_tree, local_patch_numbers);
       hist_box.setCommunicationMode(HistogramBox<DIM>::BINARY_TREE_MODE);
       int num_tags = hist_box.computeTagHistogram(level, index, tag_val);
       t_compute->stop();
@@ -383,7 +415,9 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsBinaryTree(
                                        level, index, tag_val,
                                        box_lft, min_box,
                                        efficiency_tol, combine_tol,
-                                       recurse_level);
+                                       recurse_level,
+                                       local_patch_tree,
+                                       local_patch_numbers);
             }
 
             /*
@@ -395,7 +429,9 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsBinaryTree(
                                        level, index, tag_val,
                                        box_rgt, min_box,
                                        efficiency_tol, combine_tol,
-                                       recurse_level);
+                                       recurse_level,
+                                       local_patch_tree,
+                                       local_patch_numbers);
             }
    
             /* 
@@ -469,7 +505,9 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsCommunicator
    const double efficiency_tol, 
    const double combine_tol,
    int recurse_level,
-   tbox::SAMRAI_MPI::comm comm) const
+   tbox::SAMRAI_MPI::comm comm,
+   const tbox::Pointer< hier::BoxTree<DIM> > local_patch_tree,
+   const tbox::Array<int>& local_patch_numbers) const
 {
    tbox::Pointer< hier::BinaryTree<DIM> > tree = level->getBinaryTree();
 
@@ -496,6 +534,7 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsCommunicator
    if ( tree->participates(tbox::SAMRAI_MPI::getRank(), bound_box) ) {
 
       HistogramBox<DIM> hist_box(bound_box);
+      hist_box.setLocalPatches(local_patch_tree, local_patch_numbers);
       hist_box.setCommunicationMode(HistogramBox<DIM>::COMMUNICATOR_MODE);
       hist_box.setCommunicator(comm_bound_box);
       int num_tags = hist_box.computeTagHistogram(level, index, tag_val);
@@ -570,7 +609,9 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsCommunicator
                                        level, index, tag_val,
                                        box_lft, min_box,
                                        efficiency_tol, combine_tol, 
-                                       recurse_level, comm_lft_box);
+                                       recurse_level, comm_lft_box,
+                                       local_patch_tree,
+                                       local_patch_numbers);
             }
 
             if (comm_lft_box != tbox::SAMRAI_MPI::commNull) {
@@ -592,7 +633,9 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsCommunicator
                                        level, index, tag_val,
                                        box_rgt, min_box,
                                        efficiency_tol, combine_tol, 
-                                       recurse_level, comm_rgt_box);
+                                       recurse_level, comm_rgt_box,
+                                       local_patch_tree,
+                                       local_patch_numbers);
             }
 
             if (comm_rgt_box != tbox::SAMRAI_MPI::commNull) {
