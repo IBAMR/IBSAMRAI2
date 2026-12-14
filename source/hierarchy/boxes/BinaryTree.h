@@ -17,10 +17,13 @@
 
 #include "Box.h"
 #include "BoxArray.h"
+#include "BoxTree.h"
 #include "ProcessorMapping.h"
 #include "tbox/Array.h"
 
 #include "tbox/SAMRAI_MPI.h"
+
+#include <vector>
 
 namespace SAMRAI {
    namespace hier {
@@ -157,6 +160,14 @@ private:
     */
    void preorderComputation(int node_id, const Box<DIM> &box);
 
+   /*
+    * Find the processors that own a box of the level that intersects
+    * box, and the nodes of the tree on the paths from those processors
+    * to the root.  The results are stored for the last box, which callers
+    * often query again.
+    */
+   void findParticipants(const Box<DIM> &box);
+
 
   /*
    * The copy constructor and assignment operator are not implemented.
@@ -168,8 +179,25 @@ private:
    int d_root;
 
    ProcessorMapping d_mapping;
-   tbox::Array< Box<DIM> > d_boxes;
-   tbox::Array<int> d_first;
+
+   /*
+    * The boxes of the level, for finding the processors that own a box
+    * that intersects a given box.  The tree contains no periodic images:
+    * a processor participates only when one of its boxes intersects the
+    * given box itself.
+    */
+   BoxTree<DIM> d_box_tree;
+
+   /*
+    * The processors that own a box of the level that intersects
+    * d_participants_box, and those processors with their ancestors in
+    * the tree, each sorted.  d_have_participants is false until the
+    * first search.
+    */
+   bool d_have_participants;
+   Box<DIM> d_participants_box;
+   std::vector<int> d_participants;
+   std::vector<int> d_participants_and_ancestors;
 
    /*
     * work space used in findParticipatingDescendants()
