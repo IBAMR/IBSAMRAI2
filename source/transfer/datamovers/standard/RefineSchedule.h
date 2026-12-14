@@ -520,6 +520,24 @@ private:
       bool use_time_interpolation);
 
    /*!
+    * @brief Find the border data that the source cells near the given fill
+    * boxes of a destination patch own (see hier::BoxGeometry).
+    */
+   void findOwnedBorderData(
+      tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+      const hier::BoxList<DIM>& fill_boxes,
+      const hier::Box<DIM>& dst_box,
+      const tbox::Pointer< hier::PatchDataFactory<DIM> >& dst_pdf,
+      const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const;
+
+   /*!
+    * @brief Return the source cells, in the destination index space, that
+    * can own data that the given part of a fill box receives.
+    */
+   static hier::Box<DIM> getOwnerRegion(const hier::Box<DIM>& dst_fill_box,
+                                        const hier::IntVector<DIM>& dst_gcw);
+
+   /*!
     * @brief This function is called from each constructor to cache local copies
     * of hierachy information and to compute the necessary scratch data, 
     * destination data, and interpolation stencil ghost cell widths used 
@@ -785,6 +803,15 @@ private:
     */
    mutable tbox::MessageStream d_fine_border_stream;
    mutable int d_fine_border_stream_bytes;
+
+   /*!
+    * The border data owned by the source cells near the fill boxes of the
+    * destination patch with index d_owned_dst_patch_id, for each
+    * equivalence class, while the transactions are constructed.
+    */
+   int d_owned_dst_patch_id;
+   std::vector< tbox::Array< hier::BoxList<DIM> > > d_owned_border_data;
+   std::vector<bool> d_found_owned_border_data;
 
    /*!
     * Arrays for overlaps and source mask boxes used in

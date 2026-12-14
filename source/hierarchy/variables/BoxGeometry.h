@@ -12,10 +12,14 @@
 
 #include "SAMRAI_config.h"
 #include "Box.h"
+#include "BoxList.h"
 #include "BoxOverlap.h"
 #include "IntVector.h"
+#include "tbox/Array.h"
 #include "tbox/Pointer.h"
 #include "tbox/DescribedClass.h"
+
+#include <vector>
 
 namespace SAMRAI {
    namespace hier {
@@ -59,6 +63,16 @@ namespace SAMRAI {
  * into the interior of the destination.  If the overwrite flag is not set,
  * then data will be copied only into the ghost cell values and not the
  * interior values of the patch.
+ *
+ * Data on the border of a box are shared by every box that touches them.
+ * A shared datum is owned by the cell with the largest index among the
+ * cells that touch it, comparing the last coordinate first.  When the fill
+ * pattern of a refine item restricts overlaps to owned data, as
+ * xfer::BoxGeometryFillPattern does, the refine schedule copies each shared
+ * datum only from the box that contains its owner.  Outer data are the
+ * exception: each outer patch data object has its own copy of the data on
+ * its border, so the outer geometries leave overlaps unchanged, and a shared
+ * datum of an outer destination can still be copied from several boxes.
  *
  * @see hier::BoxOverlap
  * @see hier::PatchDataFactory
@@ -120,6 +134,65 @@ public:
                     const bool overwrite_interior,
                     const IntVector<DIM>& src_offset,
                     const bool retry) const = 0;
+
+   /**
+    * Compute the border data that each of the given source cells owns
+    * among those cells.  The cells are in the destination index space.
+    * The default implementation stops with an error.
+    */
+   virtual void
+   computeOwnedBorderData(tbox::Array< BoxList<DIM> >& owned_border_data,
+                          const BoxList<DIM>& src_cells) const;
+
+   /**
+    * Return the part of the given overlap whose destination data are owned
+    * by cells of the given source box.  The owned border data must come
+    * from computeOwnedBorderData() with source cells that include the
+    * source box.  The default implementation stops with an error.
+    */
+   virtual tbox::Pointer< BoxOverlap<DIM> >
+   restrictOverlapToOwnedData(
+      const tbox::Pointer< BoxOverlap<DIM> >& overlap,
+      const Box<DIM>& src_box,
+      const tbox::Array< BoxList<DIM> >& owned_border_data) const;
+
+protected:
+   /**
+    * Return the offsets from a cell index to the data that the cell
+    * touches: the vectors whose entries are 0 or 1 in the given directions
+    * and 0 in the others, sorted with the last entry compared first.
+    */
+   static std::vector< IntVector<DIM> >
+   getBorderOffsets(const IntVector<DIM>& directions);
+
+   /**
+    * Return getBorderOffsets() for the direction normal to the given axis.
+    */
+   static std::vector< IntVector<DIM> > getNormalBorderOffsets(const int axis);
+
+   /**
+    * Compute the border data that the source cells own, one box list for
+    * each offset after the first, and store them in the given array
+    * starting at index first.
+    */
+   static void computeOwnedBorderBoxes(
+      tbox::Array< BoxList<DIM> >& owned_border_boxes,
+      const int first,
+      const BoxList<DIM>& src_cells,
+      const std::vector< IntVector<DIM> >& offsets);
+
+   /**
+    * Append to the result the parts of the overlap boxes that cells of the
+    * source box own.  The owned border boxes start at index first and come
+    * from computeOwnedBorderBoxes() with the same offsets.
+    */
+   static void intersectOverlapBoxes(
+      BoxList<DIM>& result_boxes,
+      const BoxList<DIM>& overlap_boxes,
+      const Box<DIM>& src_box,
+      const tbox::Array< BoxList<DIM> >& owned_border_boxes,
+      const int first,
+      const std::vector< IntVector<DIM> >& offsets);
 
 private:
    BoxGeometry(const BoxGeometry<DIM>&);	// not implemented

@@ -84,6 +84,11 @@ public:
     */
    bool isSamePatternAs(const VariableFillPattern<DIM>& other) const;
 
+   /*!
+    * Return true, so that data on patch borders come from their owners.
+    */
+   bool restrictOverlapsToOwnedData() const;
+
 private:
    BoxGeometryFillPattern(
       const BoxGeometryFillPattern<DIM>&);    // not implemented
