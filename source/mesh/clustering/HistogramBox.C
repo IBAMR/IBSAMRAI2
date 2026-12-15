@@ -246,6 +246,19 @@ template<int DIM> int HistogramBox<DIM>::computeTagHistogram(
    const int tag_index,
    const int tag_val)
 {
+   std::vector<int> participants;
+   if (d_communication_mode == BINARY_TREE_MODE) {
+      participants = level->getBinaryTree()->findParticipants(d_box);
+   }
+   return(computeTagHistogram(level, tag_index, tag_val, participants));
+}
+
+template<int DIM> int HistogramBox<DIM>::computeTagHistogram(
+   const tbox::Pointer< hier::PatchLevel<DIM> > level,
+   const int tag_index,
+   const int tag_val,
+   const std::vector<int>& participants)
+{
    if (d_communication_mode == ORIGINAL_MODE) {
      return(computeTagHistogramOrig(level, tag_index, tag_val));
    }
@@ -258,7 +271,7 @@ template<int DIM> int HistogramBox<DIM>::computeTagHistogram(
    t_compute->stop();
 
    t_commwait->start();
-   reduceTags(level);
+   reduceTags(level, participants);
    t_commwait->stop();
 
    int num_tags = 0;
@@ -276,7 +289,7 @@ template<int DIM> int HistogramBox<DIM>::computeTagHistogram(
    if (d_communication_mode == BINARY_TREE_MODE) {
       t_commwait->start();
       tbox::Pointer< hier::BinaryTree<DIM> > tree = level->getBinaryTree();
-      tree->partialBcast(d_box, num_tags);
+      tree->partialBcast(participants, num_tags);
       t_commwait->stop();
    }
    else if (d_communication_mode == COMMUNICATOR_MODE) {
@@ -402,6 +415,17 @@ template<int DIM> void HistogramBox<DIM>::computeLocalHistogram(
 template<int DIM> void HistogramBox<DIM>::reduceTags(
    const tbox::Pointer< hier::PatchLevel<DIM> > level)
 {
+   std::vector<int> participants;
+   if (d_communication_mode == BINARY_TREE_MODE) {
+      participants = level->getBinaryTree()->findParticipants(d_box);
+   }
+   reduceTags(level, participants);
+}
+
+template<int DIM> void HistogramBox<DIM>::reduceTags(
+   const tbox::Pointer< hier::PatchLevel<DIM> > level,
+   const std::vector<int>& participants)
+{
    /*
     * Pack the entire histogram into a single buffer
     */
@@ -427,7 +451,7 @@ template<int DIM> void HistogramBox<DIM>::reduceTags(
     */
    if (d_communication_mode == BINARY_TREE_MODE) {
       tbox::Pointer< hier::BinaryTree<DIM> > tree = level->getBinaryTree();
-      tree->reduce(d_box, buf_ptr, buf_size); 
+      tree->reduce(participants, buf_ptr, buf_size);
    }
 
    else if (d_communication_mode == COMMUNICATOR_MODE) {

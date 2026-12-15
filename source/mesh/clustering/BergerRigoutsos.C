@@ -303,16 +303,20 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsBinaryTree(
 
    /*
     * "participates" is true if this processor has at least one local
-    * patch that intersects with bound_box.
+    * patch that intersects with bound_box.  The participants are found
+    * once and passed to each reduction and broadcast about bound_box.
     */
-   const bool part = tree->participates(tbox::SAMRAI_MPI::getRank(), bound_box);
+   const std::vector<int> participants = tree->findParticipants(bound_box);
+   const bool part = tree->participates(tbox::SAMRAI_MPI::getRank(),
+                                        participants);
    t_compute->stop();
    if ( part ) {
 
       t_compute->start();
       HistogramBox<DIM> hist_box(bound_box);
       hist_box.setCommunicationMode(HistogramBox<DIM>::BINARY_TREE_MODE);
-      int num_tags = hist_box.computeTagHistogram(level, index, tag_val);
+      int num_tags = hist_box.computeTagHistogram(level, index, tag_val,
+                                                  participants);
       t_compute->stop();
 
       if ( num_tags == 0 ) {
@@ -353,7 +357,7 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsBinaryTree(
           * is needed.
           */
          t_commwait->start();
-         tree->partialBcast(bound_box, need_to_recursively_split);
+         tree->partialBcast(participants, need_to_recursively_split);
          t_commwait->stop();
 
          if (need_to_recursively_split) {
@@ -363,8 +367,8 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTagsBinaryTree(
              * to others.
              */
             t_commwait->start();
-            tree->partialBcast(bound_box, box_lft);
-            tree->partialBcast(bound_box, box_rgt);
+            tree->partialBcast(participants, box_lft);
+            tree->partialBcast(participants, box_rgt);
             t_commwait->stop();
 
             t_compute->start();

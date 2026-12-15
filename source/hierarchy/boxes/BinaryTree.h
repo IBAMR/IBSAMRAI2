@@ -107,6 +107,30 @@ public:
    void partialBcast(const Box<DIM> &participants_box, 
                      int &value);
 
+   /**
+    * Returns the processors that own a patch that intersects "box,"
+    * sorted in increasing order and without repeats.  This is the
+    * search that each function above does for its box.
+    *
+    * Each function above also has a version that takes this list
+    * in place of the box and gives the same result.  A caller that
+    * makes several calls about one box can search once and pass the
+    * list to each call.  The list must be sorted, as returned here.
+    */
+   std::vector<int> findParticipants(const Box<DIM> &box) const;
+
+   bool participates(int node_id,
+                     const std::vector<int> &participants) const;
+   int findParticipatingAnscestor(
+      const std::vector<int> &participants) const;
+   void findParticipatingDescendants(const std::vector<int> &participants,
+                                     tbox::Array<int> &id_out);
+   void reduce(const std::vector<int> &participants, int *data, int len);
+   void partialBcast(const std::vector<int> &participants,
+                     Box<DIM> &box_to_bcast);
+   void partialBcast(const std::vector<int> &participants,
+                     int &value);
+
    /*
     * Returns a new group and communicator that contains a subset
     * of the processors that are members of the old group and 
@@ -156,35 +180,30 @@ private:
     * Recursive call; if node_id participates in the histogram
     * reduction operation, add it to the d_descendants and
     * return; else, recurse on left and right children (if
-    * they exist).  Subtrees that contain no node of
-    * participants_and_ancestors have no participants and are skipped.
+    * they exist).  Subtrees without participants are skipped.
     */
-   void preorderComputation(
-      int node_id,
-      const std::vector<int> &participants,
-      const std::vector<int> &participants_and_ancestors);
+   void preorderComputation(int node_id,
+                            const std::vector<int> &participants);
 
    /*
-    * Return the processors that own a box of the level that intersects
-    * box, sorted.
+    * Returns true if node_id or one of its descendants in the tree is
+    * in participants.
     */
-   std::vector<int> findParticipants(const Box<DIM> &box) const;
+   bool subtreeHasParticipant(int node_id,
+                              const std::vector<int> &participants) const;
 
    /*
-    * Return the participants and their ancestors in the tree, sorted.
+    * Same as participates(), without checking that participants is
+    * sorted, for use in loops.
     */
-   std::vector<int> findParticipantsAndAncestors(
-      const std::vector<int> &participants) const;
+   bool isParticipant(int node_id,
+                      const std::vector<int> &participants) const;
 
    /*
-    * Versions of the public functions that take the sorted participants
-    * of a box instead of the box, so that a function that needs them
-    * more than once searches for them once.
+    * Returns true if values is in increasing order without repeats,
+    * for checking the participants given to the public functions.
     */
-   bool participates(int node_id, const std::vector<int> &participants) const;
-   int findParticipatingAnscestor(const std::vector<int> &participants) const;
-   void findParticipatingDescendants(const std::vector<int> &participants,
-                                     tbox::Array<int> &id_out);
+   static bool isSortedWithoutRepeats(const std::vector<int> &values);
 
 
   /*
