@@ -226,9 +226,5 @@ private:
 #include "BoxArray.I"
 #endif
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxArray.C"
-#endif
-
 #endif
 

@@ -29,7 +29,22 @@ lib2d:
 lib3d:
 	$(MAKE) NDIM=3 libXd
 
+#
+# The box class headers in source/hierarchy/boxes do not include their
+# implementations, so their explicit instantiations are built even when the
+# rest of SAMRAI uses implicit template instantiation.
+#
+BOX_OBJS = Box-NDIM${NDIM}.o BoxArray-NDIM${NDIM}.o BoxComm-NDIM${NDIM}.o \
+	BoxGraph-NDIM${NDIM}.o BoxGraphUtilities-NDIM${NDIM}.o \
+	BoxIOUtility-NDIM${NDIM}.o BoxList-NDIM${NDIM}.o BoxTop-NDIM${NDIM}.o \
+	BoxTree-NDIM${NDIM}.o BoxTreeNode-NDIM${NDIM}.o \
+	BoxUtilities-NDIM${NDIM}.o
+
+ifeq (${IMPLICIT_TEMPLATE_INSTANTIATION},yes)
+libXd:	$(BOX_OBJS)
+else
 libXd:	$(SAMRAI_LIBRARY_TARGETS)
+endif
 
 clean:
 	$(SAMCLEAN)
