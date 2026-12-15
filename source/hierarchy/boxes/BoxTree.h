@@ -332,9 +332,5 @@ private:
 }
 }
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxTree.C"
-#endif
-
 #endif
 

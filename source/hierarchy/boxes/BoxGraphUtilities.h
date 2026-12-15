@@ -132,9 +132,5 @@ template<int DIM> struct BoxGraphUtilities
 }
 }
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxGraphUtilities.C"
-#endif
-
 #endif
 
