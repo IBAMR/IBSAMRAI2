@@ -97,6 +97,14 @@ public:
       const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const;
 
    /*!
+    * @brief Return the part of the given overlap whose destination data
+    * do not lie in or on the boundary of any cell of the given boxes.
+    */
+   virtual tbox::Pointer< hier::BoxOverlap<DIM> > removeOverlapOnBoxes(
+      const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+      const hier::BoxList<DIM>& boxes) const;
+
+   /*!
     * @brief Return the box for this side centered box geometry
     * object.
     */

@@ -216,6 +216,23 @@ OutersideGeometry<DIM>::restrictOverlapToOwnedData(
    return(overlap);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Outerside data: use the side geometry.                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+OutersideGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxList<DIM>& boxes) const
+{
+   const SideGeometry<DIM> geometry(d_box, d_ghosts, hier::IntVector<DIM>(1));
+   return(geometry.removeOverlapOnBoxes(overlap, boxes));
+}
+
 }
 }
 #endif
