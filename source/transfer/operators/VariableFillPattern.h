@@ -27,6 +27,10 @@ namespace SAMRAI {
  * Class VariableFillPattern is an abstract base class that provides an 
  * interface to create objects that can calculate overlaps which correspond
  * to a specific stencil.
+ *
+ * A refine schedule applies a fill pattern only to transfers into the
+ * destination level of a fill, not to the data that it gathers on
+ * temporary coarser levels.
  */
 template<int DIM>
 class VariableFillPattern : public tbox::DescribedClass
