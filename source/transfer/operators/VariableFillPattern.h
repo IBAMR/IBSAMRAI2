@@ -109,6 +109,19 @@ public:
    virtual void setTargetPatchLevelNumber(const int level_num);
 
    /*!
+    * Return true if other is the same type of fill pattern as this one and
+    * has the same parameters; otherwise, return false.  Refine schedules
+    * use this to decide which items can share overlaps.  The default
+    * implementation compares only the classes of the two fill patterns,
+    * so a fill pattern never matches one of a base or derived class.  A
+    * class whose objects can differ, for example in a stencil width or a
+    * direction set by the constructor, must override this function to
+    * compare those parameters as well.
+    */
+   virtual bool isSamePatternAs(
+      const VariableFillPattern<DIM>& other) const;
+
+   /*!
     * Return the maximum ghost width of the boundary stencil.  The default
     * implementation throws an error.
     */
