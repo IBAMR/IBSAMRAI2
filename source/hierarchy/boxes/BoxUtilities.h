@@ -904,9 +904,5 @@ template<int DIM> struct BoxUtilities
 }
 }
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxUtilities.C"
-#endif
-
 #endif
 

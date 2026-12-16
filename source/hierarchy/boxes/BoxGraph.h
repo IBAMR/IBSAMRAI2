@@ -289,9 +289,5 @@ private:
 #include "BoxGraph.I"
 #endif
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxGraph.C"
-#endif
-
 #endif //included_hier_BoxGraph
 

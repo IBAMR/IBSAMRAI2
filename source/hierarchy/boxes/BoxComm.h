@@ -110,9 +110,5 @@ template<int DIM> struct BoxComm
 }
 }
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxComm.C"
-#endif
-
 #endif
 

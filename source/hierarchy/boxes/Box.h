@@ -525,9 +525,5 @@ private:
 #include "Box.I"
 #endif
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "Box.C"
-#endif
-
 #endif
 

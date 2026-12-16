@@ -18,7 +18,7 @@ default: library
 include $(OBJECT)/config/Makefile.config
 
 ifeq (${IMPLICIT_TEMPLATE_INSTANTIATION},yes)
-SUBDIRS = 
+SUBDIRS = automaticXd
 OBJS	= EmptyHierarchy${NDIM}.o
 else
 SUBDIRS = automaticXd special

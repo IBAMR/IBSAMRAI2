@@ -10,6 +10,8 @@
 #include "tbox/MathUtilities.h"
 #include "tbox/Utilities.h"
 
+#include <cstdint>
+
 #ifndef NULL
 #define NULL (0)
 #endif
@@ -37,6 +39,11 @@ Box<DIM>::Box(const Index<DIM>& lower, const Index<DIM>& upper)
 
 template<int DIM> inline
 Box<DIM>::Box(const Box<DIM>& box) : d_lo(box.d_lo), d_hi(box.d_hi)
+{
+}
+
+template<int DIM> inline
+Box<DIM>::~Box()
 {
 }
 
@@ -177,6 +184,127 @@ int Box<DIM>::size() const
    return static_cast<int>(mysize);
 }
 
+template<int DIM> inline
+int Box<DIM>::longestDimension() const
+{
+   int max = upper(0)-lower(0);
+   int dim = 0;
+   for (int i = 1; i < DIM; i++) {
+      if ((upper(i)-lower(i)) > max) {
+         max = upper(i)-lower(i);
+         dim = i;
+      }
+   }
+   return(dim);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Static member function called from coalesceWith().  It attempts to    *
+* recursively coalesce intervals individual dimensions in index space.  *
+* If it is possible to coalesce two intervals (defined by a proper      *
+* overlap or adjacency relationship), the value true is returned.       *
+* If this is impossible, false is returned.                             *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> inline
+bool Box<DIM>::coalesceIntervals(
+   const int* lo1, const int* hi1,
+   const int* lo2, const int* hi2,
+   const int dim)
+{
+   bool retval = false;
+   if (dim == 1) {
+      // interval 1 to the right of interval 2.
+      if ( (lo1[0] <= static_cast<std::int64_t>(hi2[0])+1) &&
+           (hi2[0] <= hi1[0]) ) {
+         retval = true; return(retval);
+      }
+      // interval 1 to the left of interval 2.
+      if ( (lo1[0] <= lo2[0]) &&
+           (lo2[0] <= static_cast<std::int64_t>(hi1[0])+1) ) {
+         retval = true; return(retval);
+      }
+   } else {
+      for (int id = 0; id < dim; id++) {
+         if ( (lo1[id] == lo2[id]) && (hi1[id] == hi2[id]) ) {
+            int id2;
+            int low1[DIM], high1[DIM], low2[DIM], high2[DIM];
+            for (id2 = 0; id2 < id; id2++) {
+               low1[id2] = lo1[id2]; high1[id2] = hi1[id2];
+               low2[id2] = lo2[id2]; high2[id2] = hi2[id2];
+            }
+            for (id2 = id+1; id2 < dim; id2++) {
+               int id1 = id2-1;
+               low1[id1] = lo1[id2]; high1[id1] = hi1[id2];
+               low2[id1] = lo2[id2]; high2[id1] = hi2[id2];
+            }
+            if ( coalesceIntervals(low1, high1, low2, high2, dim-1) ) {
+               retval = true; return(retval);
+            }
+         }
+      }
+   }
+
+   return(retval);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Return true if this box can be coalesced with the argument box,       *
+* and set this box to the union of the boxes.  Otherwise, return false  *
+* and leave this box as is.  Two boxes may be coalesced if their union  *
+* is a box.  This routine attempts to coalesce the boxes along          *
+* each coordinate direction using the coalesceIntervals() function.     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> inline
+bool Box<DIM>::coalesceWith(const Box<DIM>& box)
+{
+   bool retval = false;
+
+   if (empty() || box.empty()) {
+      retval = true;
+      *this += box;
+   } else {
+      int id;
+      const int* box_lo = box.lower();
+      const int* box_hi = box.upper();
+      int me_lo[DIM], me_hi[DIM];
+      for (id = 0; id < DIM; id++) {
+         me_lo[id] = d_lo(id); me_hi[id] = d_hi(id);
+      }
+      if ( coalesceIntervals(box_lo, box_hi, me_lo, me_hi, DIM) ) {
+         retval = true;
+      } else { // test for one box containing the other...
+         // test whether me contains box.
+         retval = true; id = 0;
+         while (retval && (id < DIM)) {
+            retval = ((me_lo[id] <= box_lo[id]) && (me_hi[id] >= box_hi[id]));
+            id++;
+         }
+         if (!retval) { // me doesn't contain box; check other way around...
+            retval = true; id = 0;
+            while (retval && (id < DIM)) {
+               retval = (    (box_lo[id] <= me_lo[id])
+                          && (box_hi[id] >= me_hi[id]) );
+               id++;
+            }
+         }
+      }
+   }
+
+   if (retval) *this += box;
+
+   return(retval);
+}
+
 
 template<int DIM> inline
 int Box<DIM>::offset(const Index<DIM>& p) const
@@ -293,6 +421,20 @@ Box<DIM> Box<DIM>::operator+(const Box<DIM>& box) const
    Box<DIM> bbox(*this);
    bbox += box;
    return(bbox);
+}
+
+template<int DIM> inline
+Box<DIM>& Box<DIM>::operator+=(const Box<DIM>& box)
+{
+   if (!box.empty()) {
+      if (empty()) {
+         *this = box;
+      } else {
+         d_lo.min(box.d_lo);
+         d_hi.max(box.d_hi);
+      }
+   }
+   return(*this);
 }
 
 template<int DIM> inline
