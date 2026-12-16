@@ -86,7 +86,8 @@ template<int DIM> void HierarchyNodeDataOpsInteger<DIM>::resetLevels(
 }
 
 template<int DIM>
-void HierarchyNodeDataOpsInteger<DIM>::maybeResetOverlappingBoxLists() const
+void
+HierarchyNodeDataOpsInteger<DIM>::buildNonoverlappingBoxListsIfNeeded() const
 {
    if (d_nonoverlapping_node_boxes.size() > 0)
       return;
@@ -136,7 +137,7 @@ template<int DIM> int HierarchyNodeDataOpsInteger<DIM>::numberOfEntries(
    if (interior_only) {
 
       // Only the interior count reads the lists.
-      maybeResetOverlappingBoxLists();
+      buildNonoverlappingBoxListsIfNeeded();
 
       tbox::Pointer< pdat::NodeDataFactory<DIM,int> >
       dfact = d_hierarchy->getPatchDescriptor()->getPatchDataFactory(data_id);

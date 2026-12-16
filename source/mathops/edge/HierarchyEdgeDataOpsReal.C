@@ -91,7 +91,8 @@ void HierarchyEdgeDataOpsReal<DIM,TYPE>::resetLevels(
 }
 
 template<int DIM, class TYPE>
-void HierarchyEdgeDataOpsReal<DIM,TYPE>::maybeResetOverlappingBoxLists() const
+void
+HierarchyEdgeDataOpsReal<DIM,TYPE>::buildNonoverlappingBoxListsIfNeeded() const
 {
    if (d_nonoverlapping_edge_boxes[0].size() > 0)
       return;
@@ -669,7 +670,7 @@ int HierarchyEdgeDataOpsReal<DIM,TYPE>::numberOfEntries(
    if (interior_only) {
 
       // Only the interior count reads the lists.
-      maybeResetOverlappingBoxLists();
+      buildNonoverlappingBoxListsIfNeeded();
 
       tbox::Pointer< pdat::EdgeDataFactory<DIM,TYPE> >
       dfact = d_hierarchy->getPatchDescriptor()->getPatchDataFactory(data_id);
