@@ -4,6 +4,7 @@
 #include <cmath>
 #include <deque>
 #include <cstdlib>
+#include <new>
 #include <vector>
 
 namespace SAMRAI {
@@ -172,7 +173,14 @@ Allocator::internal_deallocate(void *buffer, std::size_t n_bytes) {
     TBOX_ASSERT(allocation_size >= n_bytes);
     if (allocation_size < s_large_threshold) {
       auto &block_stacks = *get_block_stacks();
-      block_stacks[get_block_id(n_bytes)].push_back(buffer);
+      // Deallocation runs in destructors, so if the free list cannot grow,
+      // return the block to the system instead of throwing.
+      try {
+        block_stacks[get_block_id(n_bytes)].push_back(buffer);
+      } catch (const std::bad_alloc &) {
+        std::free(buffer);
+        return;
+      }
       // Every so often, partially clear the cache to ensure massive allocations
       // aren't sticking around. This is based on some profiling which shows
       // that, over 100 time steps and 8 processors, we allocate about 500k
