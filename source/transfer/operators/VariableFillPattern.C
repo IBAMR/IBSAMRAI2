@@ -92,6 +92,20 @@ bool VariableFillPattern<DIM>::restrictOverlapsToOwnedData() const
    return false;
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* By default, items are filled from coarser levels.                     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool VariableFillPattern<DIM>::fillsFromCoarserLevels() const
+{
+   return true;
+}
+
 template<int DIM>
 void VariableFillPattern<DIM>::setTargetPatchLevelNumber(const int level_num)
 {
