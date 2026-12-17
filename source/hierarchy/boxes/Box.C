@@ -138,12 +138,15 @@ template<int DIM> bool Box<DIM>::coalesceIntervals(
 {
    bool retval = false;
    if (dim == 1) {
-      // interval 1 to the right of interval 2.
-      if ( (lo1[0] <= hi2[0]+1) && (hi2[0] <= hi1[0]) ) {
+      // Compare the upper ends first so that adding 1 cannot overflow.
+      // Equal upper ends mean that one interval contains the other, which
+      // coalesceWith() tests itself.
+      // interval 1 ends to the right of interval 2.
+      if ( (hi2[0] < hi1[0]) && (lo1[0] <= hi2[0]+1) ) {
          retval = true; return(retval);
       }
-      // interval 1 to the left of interval 2.
-      if ( (lo1[0] <= lo2[0]) && (lo2[0] <= hi1[0]+1) ) {
+      // interval 1 ends to the left of interval 2.
+      if ( (hi1[0] < hi2[0]) && (lo2[0] <= hi1[0]+1) ) {
          retval = true; return(retval);
       }
    } else {
