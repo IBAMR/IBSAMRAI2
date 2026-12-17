@@ -19,6 +19,8 @@
 #include "tbox/SAMRAI_MPI.h"
 #include "tbox/Timer.h"
 
+#include <vector>
+
 
 namespace SAMRAI {
     namespace mesh {
@@ -124,6 +126,18 @@ public:
                            const int tag_index,
                            const int tag_val);
 
+   /*!
+    * Same as above, with the processors that take part in a
+    * BINARY_TREE_MODE reduction and broadcast given as returned by
+    * hier::BinaryTree<DIM>::findParticipants() for the histogram box.
+    * The version above finds them itself.  Other modes ignore
+    * participants.
+    */
+   int computeTagHistogram(const tbox::Pointer< hier::PatchLevel<DIM> > level,
+                           const int tag_index,
+                           const int tag_val,
+                           const std::vector<int>& participants);
+
 //@{
    /*!
     * Compute global histogram by performing a reduction sum
@@ -132,9 +146,13 @@ public:
     * within any single patch, in general. Also, if the integer tag
     * patch data corresponding to the given descriptor index has ghost
     * cells, the values in these cells are ignored so that the reduction
-    * sums data over patch interiors only.
+    * sums data over patch interiors only.  The version that takes
+    * participants uses them as computeTagHistogram() does.
     */
    void reduceTags(const tbox::Pointer< hier::PatchLevel<DIM> > level);
+
+   void reduceTags(const tbox::Pointer< hier::PatchLevel<DIM> > level,
+                   const std::vector<int>& participants);
 
    void reduceTags(const int id, 
                    const tbox::Pointer< hier::PatchLevel<DIM> > level,
