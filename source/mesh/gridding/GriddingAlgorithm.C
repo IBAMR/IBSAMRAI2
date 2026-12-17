@@ -2724,7 +2724,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
 *      combine_efficiency of its cells;                                 *
 *   2. trim the smaller box of the pair, or else the larger one, and    *
 *      merge each box of the trim that is narrower than min_width with  *
-*      another box of the trim where possible.                          *
+*      another box of the trim where possible;                          *
+*   3. replace the boxes as in step 1 although they cover less than     *
+*      combine_efficiency of the bounding box, which costs only work.   *
 *                                                                       *
 * A trim must leave no box narrower than min_width, because ghost data  *
 * of a narrow box reach past its neighbor, and no box that needs        *
@@ -2843,17 +2845,16 @@ template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
          added_cells += static_cast<double>(c().size64());
       }
       const double merged_cells = static_cast<double>(merged.size64());
-      if (liesIn(added, nesting_tree) && liesIn(added, coarse_level_boxes) &&
-          !needsExtensionToDomainBoundary(merged, physical_domain,
-                                          extend_width) &&
+      const bool merge_nests = liesIn(added, nesting_tree);
+      const bool merge_in_coarse_level = liesIn(added, coarse_level_boxes);
+      const bool merge_needs_extension =
+         needsExtensionToDomainBoundary(merged, physical_domain,
+                                        extend_width);
+      const bool merge_allowed =
+         merge_nests && merge_in_coarse_level && !merge_needs_extension;
+      if (merge_allowed &&
           merged_cells - added_cells >= combine_efficiency * merged_cells) {
-         for (unsigned int g = 0; g < group_indices.size(); g++) {
-            search.removeBox(group_indices[g]);
-         }
-         stack.pop_back();
-         const int m = search.addBox(merged);
-         position.push_back(static_cast<int>(stack.size()));
-         stack.push_back(m);
+         replaceByMerged(search, group_indices, merged, stack, position);
          continue;
       }
 
@@ -2915,15 +2916,40 @@ template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
          continue;
       }
 
+      // Step 3.
+      if (merge_allowed) {
+         replaceByMerged(search, group_indices, merged, stack, position);
+         continue;
+      }
+
+      // Name only the conditions that the merged box fails.
+      std::string merge_causes;
+      if (!merge_nests || !merge_in_coarse_level) {
+         merge_causes = "adds cells outside ";
+         if (!merge_nests) {
+            merge_causes += "the proper nesting boxes";
+         }
+         if (!merge_nests && !merge_in_coarse_level) {
+            merge_causes += " and outside ";
+         }
+         if (!merge_in_coarse_level) {
+            merge_causes += "the boxes of level "
+               + tbox::Utilities::intToString(fine_level_number - 1);
+         }
+      }
+      if (merge_needs_extension) {
+         if (!merge_causes.empty()) {
+            merge_causes += " and ";
+         }
+         merge_causes += "needs extension to the domain boundary";
+      }
+
       TBOX_ERROR(d_object_name << ":  Cannot remove the overlap of new boxes "
          << box_a << " and " << box_b << " on level "
          << fine_level_number << " (coarse index space).  Trimming either "
          << "box leaves a box narrower than " << min_width << " or one that "
          << "needs extension to the domain boundary, and the merged box "
-         << merged << " adds cells outside the proper nesting boxes or "
-         << "the boxes of level " << fine_level_number - 1 << ", is less "
-         << "efficient than combine_efficiency, or needs extension to the "
-         << "domain boundary." << std::endl);
+         << merged << " " << merge_causes << "." << std::endl);
    }
 
    hier::BoxList<DIM> result;
@@ -3291,6 +3317,31 @@ template<int DIM> hier::BoxList<DIM> GriddingAlgorithm<DIM>::replaceGroup(
       }
    }
    return(result);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Replace the boxes of a merge group by the merged box.  The merged box *
+* takes the stack position of the box on top of the stack.              *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::replaceByMerged(
+   hier::BoxTree<DIM>& search,
+   const std::vector<int>& group,
+   const hier::Box<DIM>& merged,
+   std::vector<int>& stack,
+   std::vector<int>& position)
+{
+   for (unsigned int g = 0; g < group.size(); g++) {
+      search.removeBox(group[g]);
+   }
+   stack.pop_back();
+   const int m = search.addBox(merged);
+   position.push_back(static_cast<int>(stack.size()));
+   stack.push_back(m);
 }
 
 /*
