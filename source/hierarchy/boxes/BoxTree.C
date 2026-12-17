@@ -17,6 +17,7 @@
 #include "tbox/Utilities.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <iomanip>
 
@@ -42,7 +43,10 @@ template<int DIM>  BoxTree<DIM>::BoxTree(
    const ProcessorMapping & box_mapping,
    int min_length)
 : d_boxes(box_array),
-  d_have_mapping(true)
+  d_have_mapping(true),
+  d_min_length(min_length),
+  d_growth(0),
+  d_boxes_changed(false)
 {
    tbox::Array<int> indices;
    BoxArray<DIM>  boxes;
@@ -66,7 +70,10 @@ template<int DIM>  BoxTree<DIM>::BoxTree(
    const tbox::Array< tbox::List< IntVector<DIM> > >& box_shifts,
    int min_length)
 : d_boxes(box_array),
-  d_have_mapping(false)
+  d_have_mapping(false),
+  d_min_length(min_length),
+  d_growth(0),
+  d_boxes_changed(false)
 {
    tbox::Array<int> indices;
    BoxArray<DIM>  boxes;
@@ -89,7 +96,10 @@ template<int DIM>  BoxTree<DIM>::BoxTree(
    const BoxArray<DIM> & box_array,
    int min_length)
 : d_boxes(box_array),
-  d_have_mapping(false)
+  d_have_mapping(false),
+  d_min_length(min_length),
+  d_growth(0),
+  d_boxes_changed(false)
 {
    int len = d_boxes.getNumberOfBoxes();
    tbox::Array<typename BoxTreeNode<DIM>::Triple> box_triples(len);
@@ -123,6 +133,16 @@ template<int DIM> void BoxTree<DIM>::findOverlapIndices(
    tbox::Array<int>& indices,
    const Box<DIM>& box) const
 {
+   if (d_boxes_changed) {
+      findChangedOverlapIndices(d_found_indices, box);
+      indices.setNull();
+      indices.resizeArray(static_cast<int>(d_found_indices.size()));
+      for (std::size_t i = 0; i < d_found_indices.size(); ++i) {
+         indices[static_cast<int>(i)] = d_found_indices[i];
+      }
+      return;
+   }
+
    bool find_local_overlap_indices = false;
    privateFindOverlapIndices(indices, box, find_local_overlap_indices);
 }
@@ -179,6 +199,14 @@ template<int DIM> void BoxTree<DIM>::findOverlapBoxes(
    const Box<DIM>& box) const
 {
    overlap_boxes.clearItems();
+   if (d_boxes_changed) {
+      findChangedOverlapIndices(d_found_indices, box);
+      for (std::size_t i = 0; i < d_found_indices.size(); ++i) {
+         overlap_boxes.appendItem(d_current_boxes[d_found_indices[i]]);
+      }
+      return;
+   }
+
    std::vector<int> entries;
    findEntries(box, entries);
    for (std::size_t e = 0; e < entries.size(); ++e) {
@@ -249,6 +277,191 @@ template<int DIM> void BoxTree<DIM>::removeIntersections(BoxList<DIM>& fragments
 
 
 /*
+ *************************************************************************
+ *
+ * Routines to change the boxes.  The class documentation describes how
+ * the index and the list of changed boxes work together.
+ *
+ *************************************************************************
+ */
+
+template<int DIM> int BoxTree<DIM>::getNumberOfIndices() const
+{
+   if (d_boxes_changed) {
+      return(static_cast<int>(d_current_boxes.size()));
+   }
+   return(d_boxes.getNumberOfBoxes());
+}
+
+template<int DIM> Box<DIM> BoxTree<DIM>::getBox(const int index) const
+{
+   TBOX_ASSERT(0 <= index && index < getNumberOfIndices());
+   if (d_boxes_changed) {
+      return(d_current_boxes[index]);
+   }
+   return(d_boxes[index]);
+}
+
+template<int DIM> bool BoxTree<DIM>::isRemoved(const int index) const
+{
+   TBOX_ASSERT(0 <= index && index < getNumberOfIndices());
+   return(d_boxes_changed && d_removed[index]);
+}
+
+template<int DIM> BoxList<DIM> BoxTree<DIM>::getBoxes() const
+{
+   BoxList<DIM> result;
+   for (int index = 0; index < getNumberOfIndices(); ++index) {
+      if (!isRemoved(index)) {
+         result.appendItem(getBox(index));
+      }
+   }
+   return(result);
+}
+
+template<int DIM> void BoxTree<DIM>::setGrowth(const IntVector<DIM>& growth)
+{
+   TBOX_ASSERT(!d_boxes_changed);
+   TBOX_ASSERT(growth >= IntVector<DIM>(0));
+   d_growth = growth;
+}
+
+template<int DIM> int BoxTree<DIM>::addBox(const Box<DIM>& box)
+{
+   startChanges();
+   const int index = getNumberOfIndices();
+   d_current_boxes.push_back(box);
+   d_removed.push_back(false);
+   d_entry_of_box.push_back(-1);
+   addToChangedList(index);
+   return(index);
+}
+
+template<int DIM> void BoxTree<DIM>::replaceBox(
+   const int index,
+   const Box<DIM>& box)
+{
+   startChanges();
+   TBOX_ASSERT(0 <= index && index < getNumberOfIndices());
+   TBOX_ASSERT(!d_removed[index]);
+   d_current_boxes[index] = box;
+   const int e = d_entry_of_box[index];
+   if (e >= 0 && !Box<DIM>::grow(d_entry_boxes[e], d_growth).contains(box)) {
+      d_entry_of_box[index] = -1;
+      addToChangedList(index);
+   }
+}
+
+template<int DIM> void BoxTree<DIM>::removeBox(const int index)
+{
+   startChanges();
+   TBOX_ASSERT(0 <= index && index < getNumberOfIndices());
+   TBOX_ASSERT(!d_removed[index]);
+   d_removed[index] = true;
+}
+
+/*
+ * A box in the index lies within the growth of its box there, so the
+ * index is searched with the grown box.  The boxes in the changed list
+ * are tested one by one.
+ */
+template<int DIM> void BoxTree<DIM>::findChangedOverlapIndices(
+   std::vector<int>& found,
+   const Box<DIM>& box) const
+{
+   std::vector<int>& entries = d_found_entries;
+   findEntries(Box<DIM>::grow(box, d_growth), entries);
+   found.clear();
+   for (std::size_t e = 0; e < entries.size(); ++e) {
+      const int index = d_entry_indices[entries[e]];
+      if (d_entry_of_box[index] >= 0 && !d_removed[index] &&
+          d_current_boxes[index].intersects(box)) {
+         found.push_back(index);
+      }
+   }
+   for (std::size_t k = 0; k < d_changed_list.size(); ++k) {
+      const int index = d_changed_list[k];
+      if (!d_removed[index] && d_current_boxes[index].intersects(box)) {
+         found.push_back(index);
+      }
+   }
+   std::sort(found.begin(), found.end());
+}
+
+/*
+ * Changes need one entry in the index for each box, with no owner: the
+ * index could not place the periodic images of a changed box, and an
+ * added box would have no processor.  The boxes are copied because
+ * d_boxes shares its data with the array passed to the constructor.
+ */
+template<int DIM> void BoxTree<DIM>::startChanges()
+{
+   if (d_boxes_changed) {
+      return;
+   }
+   const int len = d_boxes.getNumberOfBoxes();
+   if (d_have_mapping ||
+       static_cast<int>(d_entry_boxes.size()) != len) {
+      TBOX_ERROR("BoxTree<DIM>::startChanges():  The boxes of a tree built "
+         << "with periodic shifts or a processor mapping cannot be "
+         << "changed." << std::endl);
+   }
+   d_current_boxes.reserve(len);
+   for (int i = 0; i < len; ++i) {
+      d_current_boxes.push_back(d_boxes[i]);
+   }
+   d_boxes_changed = true;
+   d_removed.assign(len, false);
+   d_entry_of_box.assign(len, -1);
+   for (std::size_t e = 0; e < d_entry_indices.size(); ++e) {
+      d_entry_of_box[d_entry_indices[e]] = static_cast<int>(e);
+   }
+}
+
+/*
+ * Rebuilding once the list has more than 32 + 8 sqrt(n) boxes, for the n
+ * boxes in the index, balances the cost of testing the list in every
+ * query against that of rebuilding the index.
+ */
+template<int DIM> void BoxTree<DIM>::addToChangedList(const int index)
+{
+   d_changed_list.push_back(index);
+   const double n = static_cast<double>(d_entry_boxes.size());
+   const double limit = 32.0 + 8.0 * std::sqrt(n);
+   if (static_cast<double>(d_changed_list.size()) > limit) {
+      rebuildIndex();
+   }
+}
+
+template<int DIM> void BoxTree<DIM>::rebuildIndex()
+{
+   int len = 0;
+   for (int index = 0; index < getNumberOfIndices(); ++index) {
+      if (!d_removed[index]) {
+         ++len;
+      }
+   }
+   tbox::Array<typename BoxTreeNode<DIM>::Triple> box_triples(len);
+   int i = 0;
+   for (int index = 0; index < getNumberOfIndices(); ++index) {
+      if (!d_removed[index]) {
+         box_triples[i].box = d_current_boxes[index];
+         box_triples[i].idx = index;
+         box_triples[i].owner = -1;
+         ++i;
+      }
+   }
+   buildIndex(box_triples, d_min_length);
+
+   d_entry_of_box.assign(d_current_boxes.size(), -1);
+   for (std::size_t e = 0; e < d_entry_indices.size(); ++e) {
+      d_entry_of_box[d_entry_indices[e]] = static_cast<int>(e);
+   }
+   d_changed_list.clear();
+}
+
+
+/*
  * Build the tree only to list the triples in the order of its queries, and
  * index them in that order.  Size class l holds the entries no larger than
  * base * 2^l in every direction and larger than base * 2^(l-1) in some;
@@ -260,6 +473,10 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
 {
    d_rank = tbox::SAMRAI_MPI::getRank();
    d_use_bins = false;
+   d_entry_boxes.clear();
+   d_entry_indices.clear();
+   d_entry_owners.clear();
+   d_size_classes.clear();
    std::vector<typename BoxTreeNode<DIM>::Triple> triples;
    triples.reserve(box_triples.size());
    {
