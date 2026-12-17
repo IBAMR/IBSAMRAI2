@@ -109,6 +109,43 @@ public:
    virtual void setTargetPatchLevelNumber(const int level_num);
 
    /*!
+    * Return true if other is the same type of fill pattern as this one and
+    * has the same parameters; otherwise, return false.  Refine schedules
+    * use this to decide which items can share overlaps.  RefineClasses
+    * calls it on the pattern of a newly registered item, with the pattern
+    * of a class representative as other.
+    *
+    * The default implementation stops with an error, so each concrete
+    * fill pattern class must override this function.  An override must:
+    *
+    * - Return false unless other has the same class as this pattern,
+    *   checked with typeid before anything else.  A dynamic_cast to the
+    *   overriding class also accepts classes derived from it, so a derived
+    *   pattern would match its base.
+    * - Give the same result as other.isSamePatternAs(*this).  Otherwise
+    *   the equivalence classes depend on the order in which items are
+    *   registered.
+    * - Compare every parameter that changes the overlaps, such as a
+    *   stencil width or a direction.  A class derived from a concrete
+    *   pattern that adds such parameters must override this function
+    *   again.
+    * - Ignore the level number set by setTargetPatchLevelNumber().  A
+    *   refine schedule sets it only on the pattern of a class
+    *   representative, and only while it computes overlaps.
+    */
+   virtual bool isSamePatternAs(
+      const VariableFillPattern<DIM>& other) const;
+
+   /*!
+    * Return true if a refine schedule should restrict the overlaps of this
+    * pattern to the data on patch borders that each source patch owns (see
+    * hier::BoxGeometry); otherwise, return false.  The default returns
+    * false, since a pattern that computes its own overlaps may select the
+    * sources of such data itself.
+    */
+   virtual bool restrictOverlapsToOwnedData() const;
+
+   /*!
     * Return the maximum ghost width of the boundary stencil.  The default
     * implementation throws an error.
     */

@@ -78,6 +78,20 @@ public:
     */
    const std::string& getPatternName() const;
 
+   /*!
+    * Return true if other has the same class as this fill pattern;
+    * otherwise, return false.
+    */
+   bool isSamePatternAs(const VariableFillPattern<DIM>& other) const;
+
+   /*!
+    * Return true, so that data on patch borders come from their owners.
+    * A derived class whose calculateOverlap() returns overlaps of another
+    * class than the geometry computes must override this function to
+    * return false.
+    */
+   bool restrictOverlapsToOwnedData() const;
+
 private:
    BoxGeometryFillPattern(
       const BoxGeometryFillPattern<DIM>&);    // not implemented

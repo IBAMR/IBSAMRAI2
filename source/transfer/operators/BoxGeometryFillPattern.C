@@ -14,6 +14,8 @@
 
 #include "tbox/Utilities.h"
 
+#include <typeinfo>
+
 namespace SAMRAI {
     namespace xfer {
 
@@ -86,6 +88,20 @@ const std::string& BoxGeometryFillPattern<DIM>::getPatternName() const
 /*
 *************************************************************************
 *                                                                       *
+* Copy data on patch borders from their owners.                         *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool BoxGeometryFillPattern<DIM>::restrictOverlapsToOwnedData() const
+{
+   return true;
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * getStencilWidth() throws an error if called.  Only overridding        *
 * versions of this method in concrete subclasses should be called.      *
 *                                                                       *
@@ -102,6 +118,20 @@ hier::IntVector<DIM>& BoxGeometryFillPattern<DIM>::getStencilWidth()
    return (s_stencil_width);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Compare the fill pattern class.                                       *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool BoxGeometryFillPattern<DIM>::isSamePatternAs(
+   const VariableFillPattern<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
+}
 
 }
 }
