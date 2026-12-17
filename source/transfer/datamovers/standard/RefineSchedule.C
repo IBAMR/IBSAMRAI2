@@ -142,7 +142,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_number_refine_items = 0;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
-   setRefineItems(refine_classes);
+   setRefineItems(refine_classes, true);
    initialCheckRefineClassItems();
 
    d_force_boundary_fill       = false;
@@ -278,7 +278,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_number_refine_items = 0;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
-   setRefineItems(refine_classes);
+   setRefineItems(refine_classes, true);
    initialCheckRefineClassItems();
 
    d_force_boundary_fill       = false;
@@ -398,7 +398,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_number_refine_items = 0;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
-   setRefineItems(refine_classes);
+   setRefineItems(refine_classes, false);
 
    d_force_boundary_fill       = false;
 
@@ -502,10 +502,10 @@ template<int DIM> void RefineSchedule<DIM>::reset(
    TBOX_ASSERT(!refine_classes.isNull());
    TBOX_ASSERT(d_refine_classes->checkConsistency(refine_classes));
 #endif
-   setRefineItems(refine_classes);
+   setRefineItems(refine_classes, !d_recursive_schedule);
    findFineBorderData();
    if (!d_coarse_schedule.isNull()) {
-      d_coarse_schedule->reset(refine_classes);
+      d_coarse_schedule->reset(d_coarse_refine_classes);
    }
 }
 
@@ -590,6 +590,27 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
    } else {
       for (int p = 0; p < dst_npatches; p++) {
 	 unfilled_boxes[p] = fill_boxes[p];
+      }
+   }
+
+   /*
+    * An item that is not filled from coarser levels can have a larger
+    * ghost width than the items that are.  Fill from coarser levels only
+    * the ghost cells within the width of the latter, and nothing if there
+    * are none.
+    */
+
+   if (!d_fills_all_from_coarser) {
+      const bool none =
+         (d_coarse_refine_classes->getNumberOfEquivalenceClasses() == 0);
+      const hier::IntVector<DIM> coarse_gcw = getCoarseFillGhostWidth();
+      for (int p = 0; p < dst_npatches; p++) {
+         if (none) {
+            unfilled_boxes[p].resetFillBoxes(hier::BoxList<DIM>());
+         } else {
+            unfilled_boxes[p].intersectBoxes(
+               hier::Box<DIM>::grow(d_dst_level->getBoxes()[p], coarse_gcw));
+         }
       }
    }
 
@@ -850,7 +871,7 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 						   coarser_level_from_hierarchy,
 						   next_coarser_level-1,
 						   hierarchy,
-						   d_refine_classes,
+						   d_coarse_refine_classes,
                                                    d_transaction_factory,
 						   coarse_fill_boxes,
 						   d_refine_patch_strategy);
@@ -1191,6 +1212,10 @@ template<int DIM> void RefineSchedule<DIM>::allocateScratchSpace(
    hier::ComponentSelector preprocess_vector;
 
    for (int iri = 0; iri < d_number_refine_items; iri++) {
+      if ((level == d_coarse_level) &&
+          !d_item_fills_from_coarser[iri]) {
+         continue;
+      }
       const int scratch_id = d_refine_items[iri]->d_scratch;
       if (!level->checkAllocated(scratch_id)) {
 	 allocate_vector.setFlag(scratch_id);
@@ -1338,7 +1363,9 @@ template<int DIM> void RefineSchedule<DIM>::findFineBorderData()
    for (int iri = 0; iri < d_number_refine_items; iri++) {
       const typename xfer::RefineClasses<DIM>::Data& item =
          *d_refine_items[iri];
-      restores_fine_border[iri] = item.d_fine_bdry_reps_var &&
+      restores_fine_border[iri] =
+         d_item_fills_from_coarser[iri] &&
+         item.d_fine_bdry_reps_var &&
          !item.d_oprefine.isNull() && (item.d_src == item.d_scratch) &&
          descriptor->getPatchDataFactory(item.d_scratch)->
             dataLivesOnPatchBorder();
@@ -1476,7 +1503,8 @@ template<int DIM> void RefineSchedule<DIM>::refineScratchData() const
       for (typename hier::BoxList<DIM>::Iterator b(fill_boxes); b; b++) {
 	 for (int iri = 0; iri < d_number_refine_items; iri++) {
 	    const typename xfer::RefineClasses<DIM>::Data* const ref_item = d_refine_items[iri];
-	    if (!(ref_item->d_oprefine.isNull())) {
+	    if (!(ref_item->d_oprefine.isNull()) &&
+	        d_item_fills_from_coarser[iri]) {
 	       const int scratch_id = ref_item->d_scratch;
 	       const hier::Box<DIM>& scratch_space =
 		     fine_patch->getPatchData(scratch_id)->getGhostBox();
@@ -1706,7 +1734,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxGrap
    } else {
 
       hier::IntVector<DIM> growth =
-	 hier::IntVector<DIM>::max(d_max_scratch_gcw, getMaxDestinationGhosts());
+	 hier::IntVector<DIM>::max(getMaxScratchGhosts(), getMaxDestinationGhosts());
       int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
       hier::IntVector<DIM> dst_growth(max_gcw + extra_width);
 
@@ -1788,7 +1816,7 @@ template<int DIM> void RefineSchedule<DIM>::generateCommunicationScheduleBoxTree
    }
 
    hier::IntVector<DIM> growth =
-      hier::IntVector<DIM>::max(d_max_scratch_gcw, getMaxDestinationGhosts());
+      hier::IntVector<DIM>::max(getMaxScratchGhosts(), getMaxDestinationGhosts());
    int max_gcw = tbox::MathUtilities<int>::Max(growth.max(),1);
    const bool take_from_owners = takesBorderDataFromOwners();
    const int extra_width = take_from_owners ? 1 : 0;
@@ -1861,15 +1889,8 @@ template<int DIM> void RefineSchedule<DIM>::allocateFillBoxes(
     * level in a nontrivial way).
     */
 
-   bool need_nontrivial_ghosts = false;
-   for (int iri = 0; iri < d_number_refine_items; iri++) {
-      if (!(d_refine_items[iri]->d_fine_bdry_reps_var)) {
-	 need_nontrivial_ghosts = true;
-      }
-   }
-
    hier::IntVector<DIM> gcw = fill_ghost_width;
-   if (need_nontrivial_ghosts) {
+   if (needNontrivialGhosts()) {
       gcw.max(s_constant_one_intvector);
    }
 
@@ -2043,12 +2064,17 @@ template<int DIM> void RefineSchedule<DIM>::allocateFillBoxes(
 **************************************************************************
 */
 
-template<int DIM> hier::IntVector<DIM> RefineSchedule<DIM>::getMaxDestinationGhosts() const
+template<int DIM> hier::IntVector<DIM> RefineSchedule<DIM>::getMaxDestinationGhosts(
+   bool coarse_items_only) const
 {
    hier::IntVector<DIM> gcw(0);
    tbox::Pointer< hier::PatchDescriptor<DIM> > pd = d_dst_level->getPatchDescriptor();
 
    for (int iri = 0; iri < d_number_refine_items; iri++) {
+      if (coarse_items_only &&
+          !d_item_fills_from_coarser[iri]) {
+         continue;
+      }
       const int dst_id = d_refine_items[iri]->d_dst;
       gcw.max(pd->getPatchDataFactory(dst_id)->getGhostCellWidth());
    }
@@ -2065,12 +2091,17 @@ template<int DIM> hier::IntVector<DIM> RefineSchedule<DIM>::getMaxDestinationGho
 **************************************************************************
 */
 
-template<int DIM> hier::IntVector<DIM> RefineSchedule<DIM>::getMaxScratchGhosts() const
+template<int DIM> hier::IntVector<DIM> RefineSchedule<DIM>::getMaxScratchGhosts(
+   bool coarse_items_only) const
 {
    hier::IntVector<DIM> gcw(0);
    tbox::Pointer< hier::PatchDescriptor<DIM> > pd = d_dst_level->getPatchDescriptor();
 
    for (int iri = 0; iri < d_number_refine_items; iri++) {
+      if (coarse_items_only &&
+          !d_item_fills_from_coarser[iri]) {
+         continue;
+      }
       const int scratch_id = d_refine_items[iri]->d_scratch;
       gcw.max(pd->getPatchDataFactory(scratch_id)->getGhostCellWidth());
    }
@@ -2094,11 +2125,53 @@ template<int DIM> hier::IntVector<DIM> RefineSchedule<DIM>::getMaxStencilGhosts(
    }
 
    for (int iri = 0; iri < d_number_refine_items; iri++) {
+      if (!d_item_fills_from_coarser[iri]) {
+         continue;
+      }
       if (!(d_refine_items[iri]->d_oprefine.isNull())) {
 	 gcw.max(d_refine_items[iri]->d_oprefine->getStencilWidth());
       }
    }
 
+   return(gcw);
+}
+
+/*
+**************************************************************************
+*                                                                        *
+* Items whose coarse data take precedence at coarse-fine boundaries      *
+* need at least one ghost cell filled from coarser levels.               *
+*                                                                        *
+**************************************************************************
+*/
+
+template<int DIM> bool RefineSchedule<DIM>::needNontrivialGhosts() const
+{
+   for (int iri = 0; iri < d_number_refine_items; iri++) {
+      if (!(d_refine_items[iri]->d_fine_bdry_reps_var) &&
+          d_item_fills_from_coarser[iri]) {
+         return(true);
+      }
+   }
+   return(false);
+}
+
+/*
+**************************************************************************
+*                                                                        *
+* The ghost width over which the items that are filled from coarser     *
+* levels fill ghost cells.                                               *
+*                                                                        *
+**************************************************************************
+*/
+
+template<int DIM> hier::IntVector<DIM> RefineSchedule<DIM>::getCoarseFillGhostWidth()
+   const
+{
+   hier::IntVector<DIM> gcw = getMaxDestinationGhosts(true);
+   if (needNontrivialGhosts()) {
+      gcw.max(s_constant_one_intvector);
+   }
    return(gcw);
 }
 
@@ -2574,7 +2647,7 @@ RefineSchedule<DIM>::initializeDomainAndGhostInformation(
    bool recursive_schedule)
 {
 
-   d_max_scratch_gcw = getMaxScratchGhosts();
+   d_max_scratch_gcw = getMaxScratchGhosts(true);
    d_max_stencil_gcw = getMaxStencilGhosts();
 
    d_recursive_schedule = recursive_schedule;
@@ -2620,7 +2693,8 @@ RefineSchedule<DIM>::initializeDomainAndGhostInformation(
 */
 
 template<int DIM> void RefineSchedule<DIM>::setRefineItems(
-   const tbox::Pointer< xfer::RefineClasses<DIM> > refine_classes)
+   const tbox::Pointer< xfer::RefineClasses<DIM> > refine_classes,
+   bool assign_tags)
 {
 
    clearRefineItems();
@@ -2641,14 +2715,46 @@ template<int DIM> void RefineSchedule<DIM>::setRefineItems(
    d_refine_items =
       new const typename xfer::RefineClasses<DIM>::Data*[d_number_refine_items];
 
+   d_fills_all_from_coarser = true;
+   d_item_fills_from_coarser.assign(d_number_refine_items, true);
    int ircount = 0;
    for (nc = 0; nc < num_refine_classes; nc++) {
       for (typename tbox::List<typename xfer::RefineClasses<DIM>::Data>::Iterator
               l(d_refine_classes->getIterator(nc)); l; l++) {
-         l().d_tag = ircount;
+         if (assign_tags) {
+            l().d_tag = ircount;
+         }
 	 d_refine_items[ircount] = &(l());
+         if (!l().d_var_fill_pattern->fillsFromCoarserLevels()) {
+            if (l().d_scratch != l().d_dst) {
+               TBOX_ERROR("RefineSchedule<DIM>::setRefineItems():  "
+                          << "the scratch component of an item that is not "
+                          << "filled from coarser levels must be its "
+                          << "destination component: "
+                          << d_dst_level->getPatchDescriptor()->
+                                mapIndexToName(l().d_dst)
+                          << " has scratch component "
+                          << d_dst_level->getPatchDescriptor()->
+                                mapIndexToName(l().d_scratch)
+                          << std::endl);
+            }
+            d_item_fills_from_coarser[ircount] = false;
+            d_fills_all_from_coarser = false;
+         }
 	 ircount++;
       }
+   }
+
+   /*
+    * Items that are not filled from coarser levels are left out of the
+    * classes for the coarser levels.  This copies the tags.
+    */
+
+   if (d_fills_all_from_coarser) {
+      d_coarse_refine_classes = d_refine_classes;
+   } else {
+      d_coarse_refine_classes =
+         d_refine_classes->getClassesFillingFromCoarserLevels();
    }
 
 }
