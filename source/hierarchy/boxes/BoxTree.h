@@ -163,6 +163,15 @@ public:
     */
    ~BoxTree();
 
+   /*!
+    * @brief Return whether a BoxTree can hold boxes inside \b box and be
+    * queried with them grown by \b width cells.
+    *
+    * BoxTree's arithmetic overflows for boxes that reach more than
+    * INT_MAX/2 cells from the origin or span more than INT_MAX/2 cells.
+    */
+   static bool canHold(const Box<DIM>& box, const int width = 0);
+
    //! @{
    /*!
     * @name BoxTree findIndices
@@ -466,10 +475,6 @@ private:
 
 }
 }
-
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxTree.C"
-#endif
 
 #endif
 

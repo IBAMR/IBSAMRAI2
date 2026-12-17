@@ -10,6 +10,6 @@
 
 namespace SAMRAI {
    namespace hier {
-template class BoxGraphUtilities< NDIM >;
+template struct BoxGraphUtilities< NDIM >;
 }
 }

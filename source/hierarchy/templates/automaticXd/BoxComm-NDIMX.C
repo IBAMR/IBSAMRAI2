@@ -10,6 +10,6 @@
 
 namespace SAMRAI {
    namespace hier {
-template class BoxComm< NDIM >;
+template struct BoxComm< NDIM >;
 }
 }

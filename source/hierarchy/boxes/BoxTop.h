@@ -221,8 +221,4 @@ private:
 }
 }
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxTop.C"
-#endif
-
 #endif 
