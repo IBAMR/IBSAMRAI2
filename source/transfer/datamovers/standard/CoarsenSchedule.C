@@ -543,7 +543,34 @@ template<int DIM> void CoarsenSchedule<DIM>::generateScheduleBoxTree()
    const hier::BoxArray<DIM>& dst_boxes = d_crse_level->getBoxes();
    const hier::ProcessorMapping& dst_mapping = d_crse_level->getProcessorMapping();
 
+   /*
+    * Find the local source patches that overlap the remote destination
+    * patches with one query per local source box, not one per remote
+    * destination patch.  The transactions are added in the same order.
+    * A destination level outside the hierarchy is still queried patch by
+    * patch, which avoids building its BoxTree.
+    */
+   const bool find_remote_overlaps = d_crse_level->inHierarchy();
+   std::vector< std::pair<int,int> > remote_overlaps;
+   if (find_remote_overlaps) {
+      remote_overlaps =
+         d_temp_crse_level->findRemotePatchOverlaps(*d_crse_level,
+                                                    dst_growth);
+   }
+   std::size_t next_overlap = 0;
+
    for (int dp = 0; dp < dst_npatches; dp++) {
+
+      if (find_remote_overlaps && !dst_mapping.isMappingLocal(dp)) {
+         while (next_overlap < remote_overlaps.size() &&
+                remote_overlaps[next_overlap].first == dp) {
+            const int sp = remote_overlaps[next_overlap].second;
+            constructScheduleTransactions(d_crse_level, dp,
+                                          d_temp_crse_level, sp);
+            ++next_overlap;
+         }
+         continue;
+      }
 
       const hier::Box<DIM>& dst_box = dst_boxes[dp];
       hier::Box<DIM> dst_box_plus_ghosts = dst_box;
