@@ -142,6 +142,12 @@ public:
     * that the schedule fills from coarser levels, and it is not part of
     * the schedules for the coarser levels.
     *
+    * Where the ghost region of a patch reaches past a part of the physical
+    * boundary that the patch does not touch, the cells of such an item
+    * outside the domain beyond the ghost width of the items that are
+    * filled from coarser levels keep their values, and no error is
+    * raised.
+    *
     * The scratch component of such an item must be its destination
     * component, which is an error otherwise.  A cell that no source
     * covers, including an interior cell when the source level is not the

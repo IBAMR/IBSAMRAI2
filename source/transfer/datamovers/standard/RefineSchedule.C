@@ -1082,6 +1082,16 @@ template<int DIM> void RefineSchedule<DIM>::findFillBoxesOutsideDomain(
    tbox::List< hier::BoxList<DIM> > cells;
    for (typename hier::PatchLevel<DIM>::Iterator p(d_dst_level); p; p++) {
       hier::BoxList<DIM> outside(fill_boxes[p()].getBoxList());
+      if (!d_fills_all_from_coarser) {
+         /*
+          * Check only the width of the items that are filled from coarser
+          * levels.  The ghost cells of an item that is filled from the
+          * same level only get no values beyond it, outside the domain
+          * as well (see VariableFillPattern::fillsFromCoarserLevels()).
+          */
+         outside.intersectBoxes(hier::Box<DIM>::grow(
+            d_dst_level->getBoxes()[p()], getCoarseFillGhostWidth()));
+      }
       outside.removeIntersections(domain);
       if (!outside.isEmpty()) {
          patches.appendItem(p());
