@@ -140,7 +140,8 @@ public:
     * of the processors that are members of the old group and 
     * communicator.  A processor from the old group will be included
     * in the new group if the processor has a local patch that
-    * intersects with the box.
+    * intersects with the box.  The root of the tree is always
+    * included, and old_comm must contain it.
     */
    void buildParticipatingCommunicator(const Box<DIM> &box, 
                                        tbox::SAMRAI_MPI::comm old_comm, 
