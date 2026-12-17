@@ -251,7 +251,14 @@ Allocator::internal_deallocate(void *buffer, std::size_t n_bytes) {
   } else {
     if (n_bytes <= s_large_threshold) {
       auto &block_stacks = *get_block_stacks();
-      block_stacks[get_block_id(n_bytes)].push_back(buffer);
+      // Deallocation runs in destructors, so if the free list cannot grow,
+      // return the block to the system instead of throwing.
+      try {
+        block_stacks[get_block_id(n_bytes)].push_back(buffer);
+      } catch (const std::bad_alloc &) {
+        std::free(buffer);
+        return;
+      }
       // Every 65536th release of a small block, return three quarters of the
       // free blocks of each size to the system, so that blocks freed in bulk
       // do not stay cached. Profiling over 100 time steps on 8 processors
