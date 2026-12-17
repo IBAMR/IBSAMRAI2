@@ -453,6 +453,12 @@ template<int DIM> void GridGeometry<DIM>::computeShiftsForLevel(
        * ceil(d/r) + s cells past it, where d is the depth on the finer
        * level, r is the ratio, and s is the refine stencil width, which is
        * at most G.  With r >= 2, that depth is at most 2G on every level.
+       * A schedule that copies data on patch borders from their owners
+       * also takes them from the cells just outside a ghost box, G + 1
+       * cells past the boundary, which is at most the 2 max(1, G) cells
+       * set below.  G is the largest ghost cell width registered when the
+       * level is made, so a variable registered later with a larger ghost
+       * cell width can need images that the level does not list.
        */
       IntVector<DIM> fill_depth(1);
       fill_depth.max(level.getPatchDescriptor()->getMaxGhostWidth());
