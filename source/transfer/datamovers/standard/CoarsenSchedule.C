@@ -119,6 +119,8 @@ template<int DIM>  CoarsenSchedule<DIM>::CoarsenSchedule(
    d_fine_level             = fine_level;
    d_temp_crse_level.setNull();
 
+   d_owned_dst_patch_id = -1;
+
    d_coarsen_patch_strategy = patch_strategy;
 
    d_fill_coarse_data       = fill_coarse_data;
@@ -420,6 +422,10 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
 
    }
 
+   d_owned_dst_patch_id = -1;
+   d_owned_border_data.clear();
+   d_found_owned_border_data.clear();
+
 }
 
 /*
@@ -618,6 +624,21 @@ template<int DIM> hier::IntVector<DIM> CoarsenSchedule<DIM>::getMaxGhostsToGrow(
       const int src_id = d_coarsen_items[ici]->d_src;
       gcw.max(pd->getPatchDataFactory(src_id)->getGhostCellWidth());
       gcw.max(d_coarsen_items[ici]->d_gcw_to_coarsen);
+
+      /*
+       * Data on the boundary of a destination ghost box may be owned by
+       * the source cells just outside it (see
+       * constructScheduleTransactions()).  For other items, the growth
+       * does not include the destination ghost width, so where it exceeds
+       * the source ghost width and gcw_to_coarsen, the BOX_TREE and
+       * BOX_GRAPH methods can miss source patches that meet only the
+       * destination ghost cells.
+       */
+      if (takesBorderDataFromOwners(*d_coarsen_items[ici])) {
+         gcw.max(d_crse_level->getPatchDescriptor()->
+                    getPatchDataFactory(d_coarsen_items[ici]->d_dst)->
+                       getGhostCellWidth() + s_constant_one_intvector);
+      }
    }
 
    hier::IntVector<DIM> growth(1);
@@ -656,6 +677,12 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
    const int num_equiv_classes =
       d_coarsen_classes->getNumberOfEquivalenceClasses();
+
+   if (d_owned_dst_patch_id != dst_patch_id) {
+      d_owned_dst_patch_id = dst_patch_id;
+      d_owned_border_data.resize(num_equiv_classes);
+      d_found_owned_border_data.assign(num_equiv_classes, false);
+   }
 
    /*
     * Test all potential intersections between source box and fill
@@ -699,6 +726,9 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
          hier::Box<DIM> dst_fill_box(hier::Box<DIM>::grow(dst_box, dst_gcw));
 
+         tbox::Pointer< hier::BoxGeometry<DIM> > dst_geometry =
+            dst_pdf->getBoxGeometry(dst_box);
+
          hier::Box<DIM> test_mask(dst_fill_box*shifted);
          if ( test_mask.empty() &&
               (dst_gcw == s_constant_zero_intvector) &&
@@ -717,12 +747,10 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
          src_mask += test_mask;
 
-         tbox::Pointer< hier::BoxOverlap<DIM> > overlap = 
-            dst_pdf->getBoxGeometry(dst_box)
-                        ->calculateOverlap(
-                          *src_pdf->getBoxGeometry(src_box),
-                          src_mask,
-                          true, shift);
+         tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
+            dst_geometry->calculateOverlap(*src_pdf->getBoxGeometry(src_box),
+                                           src_mask,
+                                           true, shift);
 
          if (overlap.isNull()) {
 	    TBOX_ERROR("Internal CoarsenSchedule<DIM> error..."
@@ -734,16 +762,45 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
          if (!overlap->isOverlapEmpty()) {
 
+            /*
+             * Items that take data on patch borders from their owners copy
+             * each such datum only from the source patch that owns it (see
+             * hier::BoxGeometry).  Data on the boundary of the destination
+             * ghost box may be owned by the cells just outside it.
+             */
+            tbox::Pointer< hier::BoxOverlap<DIM> > owned_overlap;
+
             for (typename tbox::List<typename xfer::CoarsenClasses<DIM>::Data>::Iterator 
                     l(d_coarsen_classes->getIterator(nc)); l; l++) {
 
-               d_schedule->addTransaction(
-                  d_transaction_factory->allocate(dst_level,
-                                                  src_level,
-                                                  overlap,
-                                                  dst_patch_id,
-                                                  src_patch_id,
-                                                  l().d_tag) );
+               tbox::Pointer< hier::BoxOverlap<DIM> > item_overlap = overlap;
+               if (takesBorderDataFromOwners(l())) {
+                  if (owned_overlap.isNull()) {
+                     const hier::Box<DIM> owner_region(
+                        hier::Box<DIM>::grow(dst_fill_box,
+                                             s_constant_one_intvector));
+                     if (!d_found_owned_border_data[nc]) {
+                        findOwnedBorderData(d_owned_border_data[nc],
+                                            owner_region, *dst_geometry,
+                                            src_level);
+                        d_found_owned_border_data[nc] = true;
+                     }
+                     owned_overlap = dst_geometry->restrictOverlapToOwnedData(
+                        overlap, owner_region * shifted,
+                        d_owned_border_data[nc]);
+                  }
+                  item_overlap = owned_overlap;
+               }
+
+               if (!item_overlap->isOverlapEmpty()) {
+                  d_schedule->addTransaction(
+                     d_transaction_factory->allocate(dst_level,
+                                                     src_level,
+                                                     item_overlap,
+                                                     dst_patch_id,
+                                                     src_patch_id,
+                                                     l().d_tag) );
+               }
 
             } // iterate over coarsen components in equivalence class
 
@@ -759,6 +816,46 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
    }  // iterate over valid shifts of source patch
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Find the border data owned by the source cells in a region.           *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void CoarsenSchedule<DIM>::findOwnedBorderData(
+   tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+   const hier::Box<DIM>& owner_region,
+   const hier::BoxGeometry<DIM>& dst_geometry,
+   const tbox::Pointer< hier::PatchLevel<DIM> >& src_level) const
+{
+   hier::BoxList<DIM> src_cells(owner_region);
+   hier::BoxList<DIM> uncovered_cells(owner_region);
+   src_level->getBoxTree()->removeIntersections(uncovered_cells);
+   if (!uncovered_cells.isEmpty()) {
+      src_cells.removeIntersections(uncovered_cells);
+   }
+
+   dst_geometry.computeOwnedBorderData(owned_border_data, src_cells);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Return true if an item copies data on patch borders from their owners.*
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool CoarsenSchedule<DIM>::takesBorderDataFromOwners(
+   const typename xfer::CoarsenClasses<DIM>::Data& item) const
+{
+   return(d_crse_level->getPatchDescriptor()->
+             getPatchDataFactory(item.d_dst)->dataLivesOnPatchBorder() &&
+          (item.d_gcw_to_coarsen == s_constant_zero_intvector));
 }
 
 /*
