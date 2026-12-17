@@ -74,6 +74,15 @@ LocallyActiveDataFillBoxSet<DIM>::~LocallyActiveDataFillBoxSet()
 }
 
 template<int DIM>
+LocallyActiveDataFillBoxSet<DIM>&
+LocallyActiveDataFillBoxSet<DIM>::operator=(
+   const LocallyActiveDataFillBoxSet<DIM>& fill_box_set)
+{
+   setTo(fill_box_set);
+   return(*this);
+}
+
+template<int DIM>
 int LocallyActiveDataFillBoxSet<DIM>::getNumberOfBoxes() const
 {
    return(d_locally_active_boxes.getNumberOfItems());
