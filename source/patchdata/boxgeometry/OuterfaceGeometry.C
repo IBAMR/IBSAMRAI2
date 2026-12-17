@@ -179,6 +179,23 @@ tbox::Pointer< hier::BoxOverlap<DIM> > OuterfaceGeometry<DIM>::doOverlap(
 /*
 *************************************************************************
 *                                                                       *
+* Outerface data: use the face geometry.                                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+OuterfaceGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxList<DIM>& boxes) const
+{
+   const FaceGeometry<DIM> geometry(d_box, d_ghosts);
+   return(geometry.removeOverlapOnBoxes(overlap, boxes));
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * Outerface data: no owned border data.                                 *
 *                                                                       *
 *************************************************************************

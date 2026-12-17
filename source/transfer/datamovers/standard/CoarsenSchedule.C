@@ -425,6 +425,8 @@ template<int DIM> void CoarsenSchedule<DIM>::generateSchedule()
    d_owned_dst_patch_id = -1;
    d_owned_border_data.clear();
    d_found_owned_border_data.clear();
+   d_uncovered_cells.clear();
+   d_grown_domain.clearItems();
 
 }
 
@@ -766,9 +768,13 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
              * Items that take data on patch borders from their owners copy
              * each such datum only from the source patch that owns it (see
              * hier::BoxGeometry).  Data on the boundary of the destination
-             * ghost box may be owned by the cells just outside it.
+             * ghost box may be owned by the cells just outside it.  Items whose
+             * source data on the boundary of the source level do not
+             * represent the variable then leave the destination data on the
+             * coarse-fine interface alone.
              */
             tbox::Pointer< hier::BoxOverlap<DIM> > owned_overlap;
+            tbox::Pointer< hier::BoxOverlap<DIM> > overlap_off_interface;
 
             for (typename tbox::List<typename xfer::CoarsenClasses<DIM>::Data>::Iterator 
                     l(d_coarsen_classes->getIterator(nc)); l; l++) {
@@ -790,6 +796,17 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
                         d_owned_border_data[nc]);
                   }
                   item_overlap = owned_overlap;
+               }
+               if (!l().d_fine_bdry_reps_var &&
+                   dst_pdf->dataLivesOnPatchBorder() &&
+                   (l().d_gcw_to_coarsen == s_constant_zero_intvector)) {
+                  if (overlap_off_interface.isNull()) {
+                     overlap_off_interface =
+                        removeOverlapOnInterface(item_overlap, *dst_geometry,
+                                                 src_level, src_patch_id,
+                                                 shift);
+                  }
+                  item_overlap = overlap_off_interface;
                }
 
                if (!item_overlap->isOverlapEmpty()) {
@@ -816,6 +833,64 @@ template<int DIM> void CoarsenSchedule<DIM>::constructScheduleTransactions(
 
    }  // iterate over valid shifts of source patch
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Remove the destination data on the coarse-fine interface from an      *
+* overlap.                                                              *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+CoarsenSchedule<DIM>::removeOverlapOnInterface(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxGeometry<DIM>& dst_geometry,
+   const tbox::Pointer< hier::PatchLevel<DIM> >& src_level,
+   const int src_patch_id,
+   const hier::IntVector<DIM>& shift)
+{
+   /*
+    * The interface data lie on the boundaries of the cells next to the
+    * source patch that the source level does not cover.  Cells outside the
+    * physical domain are left out, except in periodic directions, so that
+    * data on the physical boundary are kept.
+    */
+   if (d_grown_domain.isEmpty()) {
+      d_grown_domain = d_crse_level->getPhysicalDomain();
+      const hier::IntVector<DIM> periodic_shift =
+         d_crse_level->getGridGeometry()->
+            getPeriodicShift(d_crse_level->getRatio());
+      hier::IntVector<DIM> periodic_growth(0);
+      for (int d = 0; d < DIM; d++) {
+         if (periodic_shift(d) != 0) {
+            periodic_growth(d) = 1;
+         }
+      }
+      d_grown_domain.grow(periodic_growth);
+   }
+
+   const auto entry =
+      d_uncovered_cells.insert(std::make_pair(src_patch_id,
+                                              hier::BoxList<DIM>()));
+   hier::BoxList<DIM>& uncovered_cells = entry.first->second;
+   if (entry.second) {
+      uncovered_cells.appendItem(
+         hier::Box<DIM>::grow(src_level->getBoxes()[src_patch_id],
+                              s_constant_one_intvector));
+      src_level->getBoxTree()->removeIntersections(uncovered_cells);
+      uncovered_cells.intersectBoxes(d_grown_domain);
+   }
+
+   if (uncovered_cells.isEmpty()) {
+      return(overlap);
+   }
+
+   hier::BoxList<DIM> shifted_cells(uncovered_cells);
+   shifted_cells.shift(shift);
+   return(dst_geometry.removeOverlapOnBoxes(overlap, shifted_cells));
 }
 
 /*
