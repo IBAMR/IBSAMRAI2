@@ -144,6 +144,16 @@ public:
                          (hier::PatchDescriptor<DIM>*)NULL) const;
 
    /**
+    * Return new classes that contain copies of the equivalence classes
+    * whose items are filled from coarser levels, in their order here.
+    * The copies keep the tags of their items.  Items of a class agree
+    * in fillsFromCoarserLevels(), so a class is either kept or left out as
+    * a whole.
+    */
+   tbox::Pointer< RefineClasses<DIM> >
+      getClassesFillingFromCoarserLevels() const;
+
+   /**
     * Print all equivalence class data to the specified output stream.
     */
    virtual void printClassData(std::ostream& stream) const;
