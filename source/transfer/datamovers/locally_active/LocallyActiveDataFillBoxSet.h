@@ -66,6 +66,16 @@ public:
    virtual ~LocallyActiveDataFillBoxSet();
 
    /*!
+    * @brief Assignment operator.  It copies the argument as setTo() does,
+    * so that the locally-active boxes of this fill box set refer to its own
+    * boxes and not to those of the argument.
+    *
+    * @param fill_box_set  Constant reference to fill box set to be copied.
+    */
+   LocallyActiveDataFillBoxSet<DIM>& operator=(
+      const LocallyActiveDataFillBoxSet<DIM>& fill_box_set);
+
+   /*!
     * Clears all existing box and locally-active data information for calling object 
     * and sets it to the state of the argument fill box set.
     *
