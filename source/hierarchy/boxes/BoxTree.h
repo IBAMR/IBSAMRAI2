@@ -70,6 +70,31 @@ namespace SAMRAI {
  * input, and removes those portions that intersect with the boxes
  * in the BoxArray that was passed to the constructor.
  *
+ * The boxes of a tree built without periodic shifts or a processor
+ * mapping may be changed after construction: addBox() adds a box with the
+ * next index, replaceBox() replaces the box with a given index, and
+ * removeBox() removes one.  Indices do not change, and a removed box
+ * keeps its index.  After a change, findOverlapIndices() returns the
+ * indices of the current boxes that overlap the argument box, in
+ * increasing order, findOverlapBoxes() lists those boxes in the same
+ * order, and removeIntersections() removes them.  findLocalOverlapIndices()
+ * needs a processor mapping, so it is not available.  A tree whose boxes
+ * are never changed works exactly as before and keeps no copy of them; the
+ * first change copies the boxes, which the tree otherwise shares with the
+ * array passed to the constructor.
+ *
+ * A change does not rebuild the bin index.  The index keeps each box as
+ * it was when the index was last built, and queries of the index use the
+ * argument box grown by the growth set with setGrowth() (zero by default).
+ * A replaced box stays in the index if it lies within its box in the
+ * index grown by the growth.  Added boxes, and replaced boxes that do not,
+ * are kept in a list that every query tests.  Once the list holds more
+ * than 32 + 8 sqrt(n) boxes, where n is the number of boxes in the index,
+ * the index is rebuilt from the current boxes, at the cost of building a
+ * new tree.  This bounds the cost that the list adds to each query while
+ * rebuilding only once per many changes; rebuilding after every change
+ * would cost O(n log n) per change.
+ *
  * This class provides functionality that is similar to that provided
  * by the BoxTop and BoxGraph classes.  However, it employs different
  * algorithms to do so, and is expected to have different runtime
@@ -203,6 +228,65 @@ public:
    */
   void removeIntersections(BoxList<DIM>& list) const;
 
+   //! @{
+   /*!
+    * @name Changing the boxes
+    *
+    * setGrowth(), addBox(), replaceBox(), and removeBox() need a tree built
+    * without periodic shifts or a processor mapping; the first change
+    * stops with an error otherwise.  See the class documentation.
+    */
+
+   /*!
+    * @brief Return the number of box indices: those of the boxes passed to
+    * the constructor and of those added since.  A removed box keeps its
+    * index, so it is counted.
+    */
+   int getNumberOfIndices() const;
+
+   /*!
+    * @brief Return a copy of the box with the given index.
+    */
+   Box<DIM> getBox(const int index) const;
+
+   /*!
+    * @brief Return true if the box with the given index has been removed.
+    */
+   bool isRemoved(const int index) const;
+
+   /*!
+    * @brief Return the boxes that have not been removed, in index order.
+    */
+   BoxList<DIM> getBoxes() const;
+
+   /*!
+    * @brief Set how far, in each direction, a replaced box may extend
+    * past its box in the index and still be found through the index.
+    *
+    * Queries of the index use the argument box grown by \b growth, so a
+    * larger growth means fewer replaced boxes in the list that every query
+    * tests, but more boxes for each query to test.  It must be set before
+    * the first change.
+    */
+   void setGrowth(const IntVector<DIM>& growth);
+
+   /*!
+    * @brief Add \b box and return its index.
+    */
+   int addBox(const Box<DIM>& box);
+
+   /*!
+    * @brief Replace the box with the given index by \b box.
+    */
+   void replaceBox(const int index, const Box<DIM>& box);
+
+   /*!
+    * @brief Remove the box with the given index.
+    */
+   void removeBox(const int index);
+
+   //! @}
+
 private:
    /*!
     * The copy ctor is not implemented.
@@ -298,6 +382,31 @@ private:
                        const IntVector<DIM>& upper);
 
    /*!
+    * @brief Set found to the indices, in increasing order, of the boxes
+    * that overlap box and are not removed, for a tree whose boxes have
+    * changed.
+    */
+   void findChangedOverlapIndices(std::vector<int>& found,
+                                  const Box<DIM>& box) const;
+
+   /*!
+    * @brief Prepare for the first change of the boxes.
+    */
+   void startChanges();
+
+   /*!
+    * @brief Add index to the list of boxes outside the index, and rebuild
+    * the index if the list is too long.
+    */
+   void addToChangedList(const int index);
+
+   /*!
+    * @brief Rebuild the index from the boxes that are not removed.
+    */
+   void rebuildIndex();
+
+
+   /*!
     * @brief Up to this many entries are scanned instead of binned.
     */
    static const int s_max_scanned_entries = 32;
@@ -326,6 +435,32 @@ private:
     * This processor's rank.
     */
    int d_rank;
+
+   /*!
+    * @brief The arguments that build the index again after changes.
+    */
+   int d_min_length;
+   IntVector<DIM> d_growth;
+
+   /*!
+    * @brief The state of changed boxes, set up by the first change.  The
+    * current boxes are a copy of d_boxes with the changes applied, by
+    * index; d_boxes shares its data with the array passed to the
+    * constructor, so it is not changed.  The entry of each box is its
+    * entry in the index, or -1 if the box is in d_changed_list instead.
+    */
+   bool d_boxes_changed;
+   std::vector< Box<DIM> > d_current_boxes;
+   std::vector<bool> d_removed;
+   std::vector<int> d_entry_of_box;
+   std::vector<int> d_changed_list;
+
+   /*!
+    * @brief Scratch space for the queries of a tree whose boxes have
+    * changed, kept so that a query does not allocate.
+    */
+   mutable std::vector<int> d_found_entries;
+   mutable std::vector<int> d_found_indices;
 };
 
 
