@@ -88,6 +88,20 @@ const std::string& BoxGeometryFillPattern<DIM>::getPatternName() const
 /*
 *************************************************************************
 *                                                                       *
+* Copy data on patch borders from their owners.                         *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM>
+bool BoxGeometryFillPattern<DIM>::restrictOverlapsToOwnedData() const
+{
+   return true;
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * getStencilWidth() throws an error if called.  Only overridding        *
 * versions of this method in concrete subclasses should be called.      *
 *                                                                       *
