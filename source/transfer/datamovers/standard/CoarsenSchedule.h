@@ -217,6 +217,22 @@ private:
    void generateTemporaryLevel();
 
    /*!
+    * @brief Return true if the fine level's box tree, queried with boxes
+    * refined by the ratio between the levels, finds the same temporary
+    * level patches as the temporary level's own tree.
+    *
+    * This holds when, for each patch, every periodic shift of the fine
+    * patch, divided by the ratio, is a shift of the temporary patch, and
+    * every other shift of the temporary patch moves it entirely outside
+    * the physical domain grown by getMaxGhostsToGrow(), which contains
+    * every query box.  The shifts can differ because a patch gets shifts
+    * within a depth of a periodic boundary counted in its own level's
+    * cells, and because the physical domain, or a fine box at a periodic
+    * boundary, may not be aligned with the ratio.
+    */
+   bool canUseFineLevelBoxTree() const;
+
+   /*!
     * @brief Set up refine algorithms to transfer coarsened data and to fill 
     * temporary coarse level before coarsening operations, if needed.  
     *
