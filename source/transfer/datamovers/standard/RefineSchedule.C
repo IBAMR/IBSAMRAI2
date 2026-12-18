@@ -490,6 +490,7 @@ template<int DIM> void RefineSchedule<DIM>::reset(
 {
 #ifdef DEBUG_CHECK_ASSERTIONS
    TBOX_ASSERT(!refine_classes.isNull());
+   TBOX_ASSERT(d_refine_classes->checkConsistency(refine_classes));
 #endif
    const int num_refine_classes =
       refine_classes->getNumberOfEquivalenceClasses();

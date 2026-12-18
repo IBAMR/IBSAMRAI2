@@ -571,6 +571,9 @@ public:
     * scratch data are the same must keep them the same, unless no fill box
     * of a patch meets that patch's own source data.
     *
+    * The fill pattern of each item must be the same pattern as when the
+    * schedule was created (see VariableFillPattern::isSamePatternAs()).
+    *
     * @param schedule  tbox::Pointer to refine schedule, which cannot be null.
     */
    void resetSchedule(tbox::Pointer< xfer::RefineSchedule<DIM> > schedule) const;

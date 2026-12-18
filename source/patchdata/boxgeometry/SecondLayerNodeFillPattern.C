@@ -15,6 +15,8 @@
 #include "NodeGeometry.h"
 #include "tbox/Utilities.h"
 
+#include <typeinfo>
+
 namespace SAMRAI {
     namespace pdat {
 
@@ -136,7 +138,20 @@ const std::string& SecondLayerNodeFillPattern<DIM>::getPatternName() const
    return (s_name_id);
 }
 
+/*
+*************************************************************************
+*                                                                       *
+* Compare the fill pattern class.                                       *
+*                                                                       *
+*************************************************************************
+*/
 
+template<int DIM>
+bool SecondLayerNodeFillPattern<DIM>::isSamePatternAs(
+   const xfer::VariableFillPattern<DIM>& other) const
+{
+   return(typeid(other) == typeid(*this));
+}
 
 }
 }
