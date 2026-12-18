@@ -210,16 +210,20 @@ template<int DIM> void RefineTimeTransaction<DIM>::copyLocalData()
     * copy the overlap to the destination patchdata, since another fill
     * pattern may leave out part of the box, and an overlap restricted to
     * owned data leaves out border data that the source patch does not own.
+    * The type test is exact, because a class derived from
+    * BoxGeometryFillPattern may narrow the overlap.
     * LocallyActiveDataRefineAlgorithm sets no fill pattern, and its
-    * overlaps are those of the box geometries.
+    * overlaps are those of the box geometries.  A schedule that fills a
+    * temporary coarse level also computes its overlaps with the box
+    * geometries, but its items with other fill patterns still take the
+    * temporary, which is correct but not needed.
     */
    const typename RefineClasses<DIM>::Data* item =
       s_refine_items[d_refine_item_id];
    const tbox::Pointer< VariableFillPattern<DIM> >& fill_pattern =
       item->d_var_fill_pattern;
    const bool overlap_is_box_geometry_overlap = fill_pattern.isNull() ||
-      (dynamic_cast<const BoxGeometryFillPattern<DIM>*>(
-          fill_pattern.getPointer()) != NULL);
+      (typeid(*fill_pattern) == typeid(BoxGeometryFillPattern<DIM>));
    const bool overlap_may_omit_border_data =
       !fill_pattern.isNull() &&
       fill_pattern->restrictOverlapsToOwnedData() &&
