@@ -249,8 +249,4 @@ private:
 #include "BoxList.I"
 #endif
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxList.C"
-#endif
-
 #endif
