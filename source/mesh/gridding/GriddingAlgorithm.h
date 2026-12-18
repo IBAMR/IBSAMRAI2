@@ -697,11 +697,11 @@ private:
     * Remove overlaps among the new boxes of level fine_level_number, in the
     * coarse index space, by merging or trimming overlapping boxes.  A
     * merged box adds only cells of nesting_domain and of
-    * coarse_level_boxes, the boxes of the coarser level, and the boxes it
-    * replaces cover at least the combine efficiency of its cells.  A trim
-    * leaves no box narrower than min_width.  No new box needs extension by
-    * extend_width to the boundary of physical_domain.  Stop if neither
-    * works.
+    * coarse_level_boxes, the boxes of the coarser level.  A trim leaves no
+    * box narrower than min_width.  No new box needs extension by
+    * extend_width to the boundary of physical_domain.  A merged box whose
+    * replaced boxes cover less than the combine efficiency of its cells is
+    * used only if no trim works.  Stop if none of these works.
     */
    void resolveOverlappingBoxes(
       hier::BoxList<DIM>& boxes,
@@ -801,6 +801,17 @@ private:
    static bool boxPrecedes(
       const hier::Box<DIM>& box,
       const hier::Box<DIM>& other);
+
+   /*
+    * Remove the boxes of group from search, replace the box on top of
+    * stack by merged, and record the stack position of merged.
+    */
+   static void replaceByMerged(
+      hier::BoxTree<DIM>& search,
+      const std::vector<int>& group,
+      const hier::Box<DIM>& merged,
+      std::vector<int>& stack,
+      std::vector<int>& position);
 
    /*
     * Return the boxes of array with box a replaced by replacement and the
