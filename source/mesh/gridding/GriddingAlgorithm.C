@@ -669,10 +669,7 @@ template<int DIM> void GriddingAlgorithm<DIM>::makeFinerLevel(
           */
 
          patch_level->allocatePatchData(d_tag_indx);
-         setTagsOnLevel(d_false_tag,
-                        patch_level,
-                        d_tag_indx,
-                        patch_level->getBoxes());
+         setFalseTagsOnLevel(patch_level);
          /*
           * Perform pre-processing of error estimation data, if appropriate.
           */
@@ -1030,8 +1027,7 @@ template<int DIM> void GriddingAlgorithm<DIM>::regridFinerLevel(
         t_bdry_fill_tags_create->stop();
 
         patch_level->allocatePatchData(d_tag_indx);
-        setTagsOnLevel(d_false_tag,
-                       patch_level, d_tag_indx, patch_level->getBoxes());
+        setFalseTagsOnLevel(patch_level);
 
         /*
          * Set tags to true for cells that currently cover next finer level.
@@ -1049,9 +1045,9 @@ template<int DIM> void GriddingAlgorithm<DIM>::regridFinerLevel(
         if ( hierarchy->finerLevelExists(level_number) ) {
            tbox::Pointer< hier::PatchLevel<DIM> > fine_level =
               hierarchy->getPatchLevel(fine_level_number);
-           hier::BoxArray<DIM> fine_box_array(fine_level->getBoxes());
-           fine_box_array.coarsen(getRatioToCoarserLevel(fine_level_number));
-           setTagsOnLevel(d_true_tag, patch_level, d_tag_indx, fine_box_array);
+           setTagsOnLevel(d_true_tag, patch_level, d_tag_indx,
+                          fine_level->getBoxes(), *fine_level->getBoxTree(),
+                          getRatioToCoarserLevel(fine_level_number));
         }
 
         /*
@@ -1291,12 +1287,15 @@ template<int DIM> void GriddingAlgorithm<DIM>::regridFinerLevel(
              */
 
             if (level_number > finest_level_not_regridded) {
-               fine_boxes.coarsen(getRatioToCoarserLevel(fine_level_number)
-                                  * getRatioToCoarserLevel(level_number));
+               tbox::Pointer< hier::PatchLevel<DIM> > new_fine_level =
+                  hierarchy->getPatchLevel(fine_level_number);
                setTagsOnLevel(d_true_tag,
                               hierarchy->getPatchLevel(level_number-1),
                               d_tag_indx,
-                              fine_boxes);
+                              new_fine_level->getBoxes(),
+                              *new_fine_level->getBoxTree(),
+                              getRatioToCoarserLevel(fine_level_number)
+                              * getRatioToCoarserLevel(level_number));
             }
 
          }
@@ -1852,6 +1851,84 @@ template<int DIM> void GriddingAlgorithm<DIM>::setTagsOnLevel(
 
       for (int ib = 0; ib < n_boxes; ib++) {
          hier::Box<DIM> intersection = boxes[ib] * set_box;
+         if ( !(intersection.empty()) ) {
+            tag_data->fill(tag_value, intersection);
+         }
+      }
+   }
+   t_set_tags->stop();
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Set the false tag on the interior of each local patch.                *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::setFalseTagsOnLevel(
+   const tbox::Pointer< hier::PatchLevel<DIM> > level) const
+{
+   TBOX_ASSERT(!(level.isNull()));
+   t_set_tags->start();
+
+   for (typename hier::PatchLevel<DIM>::Iterator ip(level); ip; ip++) {
+      tbox::Pointer< hier::Patch<DIM> > patch = level->getPatch(ip());
+
+      tbox::Pointer< pdat::CellData<DIM,int> >
+         tag_data = patch->getPatchData(d_tag_indx);
+      TBOX_ASSERT( !(tag_data.isNull()) );
+
+      tag_data->fill(d_false_tag, tag_data->getBox());
+   }
+
+   t_set_tags->stop();
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Set tags where the level meets the fine boxes coarsened by ratio.     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::setTagsOnLevel(
+   const int tag_value,
+   const tbox::Pointer< hier::PatchLevel<DIM> > level,
+   const int index,
+   const hier::BoxArray<DIM>& fine_boxes,
+   const hier::BoxTree<DIM>& fine_box_tree,
+   const hier::IntVector<DIM>& ratio) const
+{
+   TBOX_ASSERT( (tag_value == d_true_tag) || (tag_value == d_false_tag) );
+   TBOX_ASSERT(!(level.isNull()));
+   TBOX_ASSERT(index == d_tag_indx || index == d_buf_tag_indx);
+   TBOX_ASSERT(ratio > hier::IntVector<DIM>(0));
+   t_set_tags->start();
+
+   tbox::Array<int> overlapping;
+   for (typename hier::PatchLevel<DIM>::Iterator ip(level); ip; ip++) {
+      tbox::Pointer< hier::Patch<DIM> > patch = level->getPatch(ip());
+
+      tbox::Pointer< pdat::CellData<DIM,int> >
+         tag_data = patch->getPatchData(index);
+      TBOX_ASSERT( !(tag_data.isNull()) );
+
+      const hier::Box<DIM>& set_box = tag_data->getBox();
+
+      /*
+       * Box::coarsen() rounds down, so a fine box coarsened by the ratio
+       * meets set_box exactly when the fine box meets set_box refined by
+       * the ratio.
+       */
+      fine_box_tree.findOverlapIndices(overlapping,
+                                       hier::Box<DIM>::refine(set_box, ratio));
+      for (int k = 0; k < overlapping.getSize(); k++) {
+         const hier::Box<DIM> coarse_box =
+            hier::Box<DIM>::coarsen(fine_boxes[overlapping[k]], ratio);
+         hier::Box<DIM> intersection = coarse_box * set_box;
          if ( !(intersection.empty()) ) {
             tag_data->fill(tag_value, intersection);
          }
