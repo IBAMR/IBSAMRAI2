@@ -57,8 +57,9 @@ conflict with SAMRAI's usage, in the senses given there.
   SAMRAI says that a process owns its patches. The owning patch of a cell is the
   patch whose box contains it; a level has one for each cell. For side, face,
   edge, and node data, a value on the boundary of two patches lies in the box of
-  each, so name the rule that picks the value used there (see priority) instead
-  of an owning patch, and do not call that patch the owner without saying so.
+  each. A rule can make one cell or patch the owner of such a value, as when
+  each cell owns the data at its own index; state that rule where the owner is
+  first named (see priority).
 
 - <a id="local-patch"></a>**local patch**: A patch assigned to this MPI
   process; `hier::PatchLevel::Iterator` visits only the local patches. In
@@ -395,7 +396,6 @@ they are.
 | index type (for a centering's index class) | index class |
 | patch index | patch data index, or patch number, whichever is meant |
 | piece (for the boxes left by `removeIntersections()` or a split) | boxes |
-| owner, owns (for the patch whose value is used at a shared location) | the patch with priority |
 | wall (for a physical boundary) | physical boundary, or regular boundary; "wall" stays for a solid boundary in the physics |
 | orientation (for the axis of side, face, or edge data) | axis |
 | face data (for `pdat::SideData`), side data (for `pdat::FaceData`) | the centering's own name |
