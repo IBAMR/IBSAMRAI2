@@ -907,7 +907,8 @@ template<int DIM> double BalanceUtilities<DIM>::computeNonUniformWorkload(
 /*
 *************************************************************************
 *                                                                       *
-* Assign each box where it fits most tightly or overflows least.        *
+* Assign each box to the processor where it fits most tightly or        *
+* where it overflows least.                                             *
 *                                                                       *
 *************************************************************************
 */
@@ -1050,10 +1051,7 @@ template<int DIM> double BalanceUtilities<DIM>::binPack(
    }
 
    /*
-    * Assign each box to the processor where it fits most tightly under the
-    * average workload: the smallest d = avg_work - (work + weight) with
-    * d >= 0, or, if it fits nowhere, the largest d.  Equal values of d go
-    * to the lowest processor number.
+    * Assign each box to a processor
     */
    privateBinPackInOrder(mapping, weights, work, avg_work);
 
