@@ -130,9 +130,5 @@ private:
 }
 }
 
-#ifdef INCLUDE_TEMPLATE_IMPLEMENTATION
-#include "BoxIOUtility.C"
-#endif
-
 #endif
 
