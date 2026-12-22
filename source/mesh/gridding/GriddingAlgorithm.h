@@ -394,6 +394,32 @@ public:
       const hier::ProcessorMapping& override_mapping = 0);
 
    /*!
+    * Make the ghost width of the data used to buffer tags at least
+    * tag_buffer, so that buffering by up to tag_buffer cells sees every
+    * tag of the level within tag_buffer cells of a patch, whatever the
+    * patch layout.  Call this with the largest tag buffer that will be
+    * passed to makeFinerLevel() or regridAllFinerLevels().
+    *
+    * The buffered tag data is shared: one patch data index serves every
+    * GriddingAlgorithm<DIM> object, and the variable database registers
+    * it with the same patch descriptor that every hierarchy of dimension
+    * DIM uses.  This call therefore changes the tag buffering of every
+    * GriddingAlgorithm<DIM> object and can raise the largest ghost width
+    * of every such hierarchy.  The ghost width never shrinks: a call
+    * with a tag buffer no larger than an earlier one does nothing.
+    *
+    * Call this before the coarsest level of any hierarchy of dimension
+    * DIM is made.  If a level of any hierarchy already exists and this
+    * call raises the largest ghost width, the grid geometry stops with
+    * an error the next time a level is made.
+    *
+    * Without this call, the ghost width is 1, and a larger tag buffer
+    * buffers each patch only from the tags within 1 cell of it.
+    */
+   void resetTagBufferingData(
+      const int tag_buffer);
+
+   /*!
     * This routine attempts to create a new level in an AMR patch hierarchy
     * finer than the finest level currently residing in the hierarchy.
     * It will select cells for refinement on the finest level and construct
@@ -806,6 +832,7 @@ private:
    static int s_instance_counter;
    static int s_tag_indx;
    static int s_buf_tag_indx;
+   static int s_buf_tag_ghost_width;
 
    /*
     * The object name is used for error reporting and accessing
