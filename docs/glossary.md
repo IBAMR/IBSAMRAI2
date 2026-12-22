@@ -221,7 +221,7 @@ conflict with SAMRAI's usage, in the senses given there.
 ## Data transfer
 
 The entries below describe the standard schedules. The multiblock and locally
-active variants work the same way.
+active variants differ in places; for example, they do not use fill patterns.
 
 - <a id="refine-operator"></a>**refine operator**,
   <a id="coarsen-operator"></a>**coarsen operator**, and
