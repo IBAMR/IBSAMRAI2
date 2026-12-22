@@ -68,7 +68,7 @@ public:
    /**
     * Copy bounding box and boxes from the argument fill box set.
     */
-   virtual FillBoxSet& operator=(const FillBoxSet& fill_box_set);
+   FillBoxSet& operator=(const FillBoxSet& fill_box_set);
 
    /**
     * Reset bounding box to be the argument box and replace fill box set 
