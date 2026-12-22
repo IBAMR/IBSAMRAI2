@@ -15,11 +15,14 @@ conflict with SAMRAI's usage, in the senses given there.
   `hier::Box::coarsen()` map a box between the index spaces of two levels.
   Each centering has its own index space, derived from the cell index space.
 
-- <a id="index"></a>**index** and <a id="integer-vector"></a>**integer vector**
-  (`hier::Index`, `hier::IntVector`): A cell index, and a vector of integers
-  with one component per direction, as used for ratios, ghost cell widths, and
-  shifts. A bare "index" means a cell index; name any other kind, such as a
+- <a id="index"></a>**index** (`hier::Index`): The position of a cell in index
+  space. A bare "index" means a cell index; name any other kind, such as a
   patch data index.
+
+- <a id="integer-vector"></a>**integer vector** (`hier::IntVector`): One integer
+  per direction, such as a ratio, a ghost cell width, or a shift. It is not a
+  position in index space, although `hier::Index` derives from
+  `hier::IntVector`. Adding an integer vector to an index gives another index.
 
 - <a id="box"></a>**box** (`hier::Box`): A logically rectangular set of
   indices, given by its lower and upper indices. The boxes of patches and
@@ -207,11 +210,13 @@ conflict with SAMRAI's usage, in the senses given there.
   [level border](#level-border).
 
 - <a id="priority"></a>**priority**: Which patch's value is used at a location
-  that several patches store. On one level, `hier::BoxGeometry` decides it
-  through the `overwrite_interior` argument of `calculateOverlap()`; on a
-  coarse-fine boundary, `hier::Variable::fineBoundaryRepresentsVariable()`
-  decides. The priority of a refine operator is a different thing; see
-  [equivalence class](#equivalence-class).
+  that several patches store. On one level, a refine schedule with the default
+  fill pattern copies each side, face, edge, or node value only from the patch
+  that contains its owner: the cell with the largest index among the cells of
+  the level that touch the value, comparing the last coordinate first
+  (`hier::BoxGeometry`). In a coarsen schedule, the last value copied remains.
+  On a coarse-fine boundary, `hier::Variable::fineBoundaryRepresentsVariable()`
+  decides. The priority of a refine operator is a different thing.
 
 ## Data transfer
 
@@ -263,17 +268,9 @@ active variants work the same way.
   the coarsen operator.
 
 - <a id="equivalence-class"></a>**equivalence class** (`xfer::RefineClasses`):
-  A set of refine items whose destination data have the same patch data type
-  and ghost cell width, and whose source data do too. A refine schedule
-  computes the overlaps of a class once, from its first item, the
-  representative (`getClassRepresentative()`), and uses them for every item,
-  including the representative's fill pattern. Items with a refine operator
-  come first, by ascending priority
-  (`xfer::RefineOperator::getOperatorPriority()`), and among equal priorities
-  the item registered last comes first; items without a refine operator follow,
-  in registration order. All of IBSAMRAI2's refine operators have priority 0,
-  so the representative is the item registered last with a refine operator or,
-  if no item has one, the item registered first.
+  Refine items that share one computation of overlaps, because their destination
+  data have the same patch data type and ghost cell width, their source data do
+  too, and their fill patterns are the same.
 
 - <a id="source"></a>**source**, <a id="scratch"></a>**scratch**, and
   <a id="destination"></a>**destination**: The three patch data indices of a
