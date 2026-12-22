@@ -139,6 +139,16 @@ public:
                     const bool retry) const = 0;
 
    /**
+    * Return the part of the given overlap whose destination data do not
+    * lie in or on the boundary of any cell of the given boxes.  The default
+    * implementation stops with an error, so a geometry whose data may lie
+    * on patch borders must override it.
+    */
+   virtual tbox::Pointer< BoxOverlap<DIM> >
+   removeOverlapOnBoxes(const tbox::Pointer< BoxOverlap<DIM> >& overlap,
+                        const BoxList<DIM>& boxes) const;
+
+   /**
     * Compute the border data that each of the given source cells owns
     * among those cells.  The cells are in the destination index space.
     * The default implementation stops with an error.
