@@ -12,6 +12,8 @@
 
 #include "BoxTreeNode.h"
 
+#include <cstdint>
+
 
 namespace SAMRAI {
    namespace hier {
@@ -63,7 +65,9 @@ template<int DIM>  BoxTreeNode<DIM>::BoxTreeNode(
     *    - those that belong to my right child
     */
    tbox::Array< typename BoxTreeNode<DIM>::Triple> left, right;
-   int mid = (d_domain.lower(d_dim) + d_domain.upper(d_dim))/2;
+   const int mid = static_cast<int>(
+      (static_cast<std::int64_t>(d_domain.lower(d_dim)) +
+       d_domain.upper(d_dim))/2);
 
    //first, compute the number of items in each list
    //(this loop would be eliminated if we had an Array::appendItem())

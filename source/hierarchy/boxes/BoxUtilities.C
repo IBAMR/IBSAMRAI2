@@ -16,8 +16,6 @@
 #include <stdlib.h>
 
 #include <algorithm>
-#include <climits>
-#include <cstdint>
 #include <iterator>
 #include <vector>
 
@@ -1699,30 +1697,7 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
       }
    }
 
-   /*
-    * The overlapping boxes are found with a BoxTree unless the bounding
-    * box of the boxes, grown by one cell, reaches past INT_MAX/2 cells
-    * from the origin or spans more than INT_MAX/2 cells in some
-    * direction.  BoxTreeNode finds the midpoint of a span by adding its
-    * two ends, so that sum could otherwise overflow.  Without a tree,
-    * every later box is checked.
-    */
-   bool use_tree = true;
-   const Box<DIM> bounding_box = boxes.getBoundingBox();
-   for (int id = 0; id < DIM; id++) {
-      const std::int64_t lower =
-         static_cast<std::int64_t>(bounding_box.lower(id)) - 1;
-      const std::int64_t upper =
-         static_cast<std::int64_t>(bounding_box.upper(id)) + 1;
-      if ( (lower < -(INT_MAX/2)) || (upper > INT_MAX/2) ||
-           (upper - lower + 1 > INT_MAX/2) ) {
-         use_tree = false;
-      }
-   }
-   tbox::Pointer< BoxTree<DIM> > tree;
-   if (use_tree) {
-      tree = new BoxTree<DIM>(boxes);
-   }
+   const BoxTree<DIM> tree(boxes);
 
    tbox::Array<int> overlap_indices;
    std::vector<int> later_overlap_indices, indices_to_check;
@@ -1732,19 +1707,11 @@ template<int DIM> void BoxUtilities<DIM>::makeNonOverlappingBoxLists(
       const Box<DIM>& remove = boxes[ib];
 
       later_overlap_indices.clear();
-      if (use_tree) {
-         tree->findOverlapIndices(overlap_indices, remove);
-         // Nonempty boxes before ib have no remaining boxes.
-         for (int i = 0; i < overlap_indices.getSize(); i++) {
-            if (overlap_indices[i] >= ib) {
-               later_overlap_indices.push_back(overlap_indices[i]);
-            }
-         }
-      } else {
-         for (int j = ib; j < nb; j++) {
-            if (boxes[j].intersects(remove)) {
-               later_overlap_indices.push_back(j);
-            }
+      tree.findOverlapIndices(overlap_indices, remove);
+      // Nonempty boxes before ib have no remaining boxes.
+      for (int i = 0; i < overlap_indices.getSize(); i++) {
+         if (overlap_indices[i] >= ib) {
+            later_overlap_indices.push_back(overlap_indices[i]);
          }
       }
 
