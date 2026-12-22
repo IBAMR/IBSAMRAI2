@@ -13,6 +13,7 @@
 #include "SAMRAI_config.h"
 #include "Box.h"
 #include "BoxGeometry.h"
+#include "BoxList.h"
 #include "BoxOverlap.h"
 #include "SideOverlap.h"
 #include "IntVector.h"
@@ -77,6 +78,23 @@ public:
       const bool overwrite_interior,
       const hier::IntVector<DIM>& src_offset,
       const bool retry) const;
+
+   /*!
+    * @brief Compute the border data that each of the given source cells
+    * owns among those cells.
+    */
+   virtual void computeOwnedBorderData(
+      tbox::Array< hier::BoxList<DIM> >& owned_border_data,
+      const hier::BoxList<DIM>& src_cells) const;
+
+   /*!
+    * @brief Return the part of the given overlap whose destination data
+    * are owned by cells of the given source box.
+    */
+   virtual tbox::Pointer< hier::BoxOverlap<DIM> > restrictOverlapToOwnedData(
+      const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+      const hier::Box<DIM>& src_box,
+      const tbox::Array< hier::BoxList<DIM> >& owned_border_data) const;
 
    /*!
     * @brief Return the box for this side centered box geometry
