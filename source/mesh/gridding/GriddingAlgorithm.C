@@ -12,6 +12,9 @@
 
 #include "GriddingAlgorithm.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <fstream>
@@ -249,6 +252,8 @@ template<int DIM> GriddingAlgorithm<DIM>::GriddingAlgorithm(
      getTimer("mesh::GriddingAlgorithm::enforce_nesting");
    t_extend_to_domain_boundary = tbox::TimerManager::getManager()->
      getTimer("mesh::GriddingAlgorithm::extend_to_domain_boundary");
+   t_resolve_overlapping_boxes = tbox::TimerManager::getManager()->
+     getTimer("mesh::GriddingAlgorithm::resolve_overlapping_boxes");
    t_regrid_finer_create = tbox::TimerManager::getManager() ->
      getTimer("mesh::GriddingAlgorithm::regridFinerLevel()_create");
 
@@ -2337,11 +2342,11 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
       box_list.removeIntersections( overflow_box_list );
 
       /*
-       * If overlaps are to be avoided, at the possible expense of constructing
-       * boxes smaller than the minimum patch size, set
-       * "allow_patches_smaller_than_minimum_size_to_prevent_overlaps" to true
-       * in input.  Then the boxes are grown only in periodic directions.
-       * Extension to the boundary can still make boxes overlap.
+       * Boxes are grown to the minimum patch size around the other boxes,
+       * or only in periodic directions if the input sets
+       * "allow_patches_smaller_than_minimum_size_to_prevent_overlaps".
+       * Growth and extension to the boundary can still make boxes overlap;
+       * resolveOverlappingBoxes() below removes the overlaps.
        */
 
       t_extend_to_domain_boundary->start();
@@ -2372,12 +2377,22 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
          t_coalesce_boxes->stop();
       }
 
+      /*
+       * The boxes that growth and overlap removal cut must be at least
+       * extend_ghosts wide and must not need extension to the domain
+       * boundary by extend_to_boundary.  Overlap removal can leave
+       * narrower boxes if the input accepts small patches to prevent
+       * overlaps.
+       */
       if (!d_allow_patches_smaller_than_minimum_size_to_prevent_overlaps) {
          t_grow_boxes_within_domain->start();
-         hier::BoxUtilities<DIM>::growBoxesWithinDomain(
+         growBoxesAroundOtherBoxes(
             box_list,
             d_proper_nesting_boxes[coarse_level_number],
-            smallest_box_to_refine);
+            level_domain,
+            smallest_box_to_refine,
+            extend_ghosts,
+            extend_to_boundary);
          t_grow_boxes_within_domain->stop();
       } else {
          hier::BoxUtilities<DIM>::growBoxesWithinDomainInPeriodicDirections(
@@ -2396,6 +2411,16 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
          level_domain,
          extend_to_boundary);
       t_extend_to_domain_boundary->stop();
+
+      t_resolve_overlapping_boxes->start();
+      resolveOverlappingBoxes(box_list,
+                              d_proper_nesting_boxes[coarse_level_number],
+                              *level->getBoxTree(),
+                              level_domain,
+                              extend_ghosts,
+                              extend_to_boundary,
+                              fine_level_number);
+      t_resolve_overlapping_boxes->stop();
 
       t_box_massage->stop();
 
@@ -2447,6 +2472,724 @@ template<int DIM> void GriddingAlgorithm<DIM>::findRefinementBoxes(
    }
 
    t_find_refinement->stop();
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Find the boxes of current that meet a box.  The tree finds each box   *
+* that is still within growth of its box at the construction of the     *
+* tree, and listed names the others.                                    *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> std::vector<int>
+GriddingAlgorithm<DIM>::findCurrentOverlaps(
+   const hier::Box<DIM>& box,
+   const hier::BoxTree<DIM>& tree,
+   const hier::IntVector<DIM>& growth,
+   const std::vector< hier::Box<DIM> >& current,
+   const std::vector<int>& listed)
+{
+   tbox::Array<int> entries;
+   tree.findOverlapIndices(entries, hier::Box<DIM>::grow(box, growth));
+   std::vector<int> found;
+   for (int e = 0; e < entries.getSize(); e++) {
+      if (current[entries[e]].intersects(box)) {
+         found.push_back(entries[e]);
+      }
+   }
+   for (unsigned int l = 0; l < listed.size(); l++) {
+      if (current[listed[l]].intersects(box)) {
+         found.push_back(listed[l]);
+      }
+   }
+   std::sort(found.begin(), found.end());
+   found.erase(std::unique(found.begin(), found.end()), found.end());
+   return(found);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Build the tree again from the current boxes if listed is long.  The   *
+* callers set list_limit to 32 + 8 sqrt(n) for the n boxes at the       *
+* start, which balances testing listed in every search against building *
+* the tree.                                                             *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool GriddingAlgorithm<DIM>::buildTreeIfListIsLong(
+   tbox::Pointer< hier::BoxTree<DIM> >& tree,
+   hier::BoxArray<DIM>& tree_boxes,
+   std::vector<int>& listed,
+   const std::vector< hier::Box<DIM> >& current,
+   const double list_limit)
+{
+   if (static_cast<double>(listed.size()) <= list_limit) {
+      return(false);
+   }
+   tree_boxes = hier::BoxArray<DIM>(static_cast<int>(current.size()));
+   for (unsigned int k = 0; k < current.size(); k++) {
+      tree_boxes[k] = current[k];
+   }
+   tree = new hier::BoxTree<DIM>(tree_boxes);
+   listed.clear();
+   return(true);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Remove overlaps among the new boxes, one pair at a time in list       *
+* order, which is the same on every processor.  Each pair is removed    *
+* by the first of these steps that works:                               *
+*                                                                       *
+*   1. replace the boxes that the bounding box of the pair meets by     *
+*      that bounding box, if it adds only cells of the proper nesting   *
+*      boxes and of the coarser level, needs no extension to the domain *
+*      boundary, and the boxes it replaces cover at least               *
+*      combine_efficiency of its cells;                                 *
+*   2. trim the smaller box of the pair, or else the larger one, and    *
+*      merge each box of the trim that is narrower than min_width with  *
+*      another box of the trim where possible;                          *
+*   3. repeat step 2 with a width of one cell instead of min_width, if  *
+*      the input accepts small patches to prevent overlaps.             *
+*                                                                       *
+* Step 2 must leave no box narrower than min_width, because ghost data  *
+* of a narrow box extend past its neighbor.  No trim may leave a box    *
+* that needs extension to the domain boundary by extend_width.  A       *
+* merged box is at least as wide as each box it replaces.  If no step   *
+* works, stop.                                                          *
+* Boxes before the pair overlap no other box, so the search for the     *
+* next pair starts at the pair.                                         *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::resolveOverlappingBoxes(
+   hier::BoxList<DIM>& boxes,
+   const hier::BoxList<DIM>& nesting_domain,
+   const hier::BoxTree<DIM>& coarse_level_boxes,
+   const hier::BoxList<DIM>& physical_domain,
+   const hier::IntVector<DIM>& min_width,
+   const hier::IntVector<DIM>& extend_width,
+   const int fine_level_number) const
+{
+   const double combine_efficiency =
+      getCombineEfficiency(fine_level_number - 1);
+   const hier::BoxArray<DIM> nesting_array(nesting_domain);
+   const hier::BoxTree<DIM> nesting_tree(nesting_array);
+
+   // The widths that a trim may leave, in the order to try them.
+   std::vector< hier::IntVector<DIM> > trim_widths(1, min_width);
+   if (d_allow_patches_smaller_than_minimum_size_to_prevent_overlaps) {
+      trim_widths.push_back(hier::IntVector<DIM>(1));
+   }
+
+   /*
+    * The boxes from the current box to the end of the list are on a
+    * stack, with the current box on top, and the boxes before it are in
+    * done.  A pair is replaced where the current box is, so the
+    * replacement goes on top of the stack.  position records the stack
+    * position of each box so that the order of boxes in the list can be
+    * compared.  A box of current that has been replaced is empty.
+    */
+   hier::BoxArray<DIM> tree_boxes(boxes);
+   tbox::Pointer< hier::BoxTree<DIM> > tree(
+      new hier::BoxTree<DIM>(tree_boxes));
+   const int n = tree_boxes.getNumberOfBoxes();
+   const double list_limit = 32.0 + 8.0 * std::sqrt(static_cast<double>(n));
+   std::vector< hier::Box<DIM> > current(n);
+   for (int k = 0; k < n; k++) {
+      current[k] = tree_boxes[k];
+   }
+   // The boxes added since the tree was built.
+   std::vector<int> listed;
+   const hier::IntVector<DIM> no_growth(0);
+   std::vector<int> stack(n);
+   std::vector<int> position(n);
+   for (int k = 0; k < n; k++) {
+      stack[k] = n - 1 - k;
+      position[n - 1 - k] = k;
+   }
+   std::vector<int> done;
+   std::vector<bool> in_group;
+
+   while (!stack.empty()) {
+      const int a = stack.back();
+      if (current[a].empty()) {
+         stack.pop_back();
+         continue;
+      }
+
+      /*
+       * The boxes before a meet no other box, so the boxes that a meets
+       * come after it in the list, and the first of them is highest on the
+       * stack.
+       */
+      const std::vector<int> meets_a =
+         findCurrentOverlaps(current[a], *tree, no_growth, current, listed);
+      int b = -1;
+      for (unsigned int f = 0; f < meets_a.size(); f++) {
+         const int k = meets_a[f];
+         TBOX_ASSERT(position[k] >= 0);
+         if (k != a && (b < 0 || position[k] > position[b])) {
+            b = k;
+         }
+      }
+      if (b < 0) {
+         /*
+          * a meets no other box, and none will meet it: a merged box
+          * meets no box outside its group, and each box of a trim either
+          * lies within one of the two trimmed boxes, neither of which meets
+          * a, or was merged where it meets no box other than those two.
+          */
+         stack.pop_back();
+         position[a] = -1;
+         done.push_back(a);
+         continue;
+      }
+
+      // Grow the bounding box of the pair until it meets no other box.
+      in_group.resize(current.size(), false);
+      std::vector<int> group_indices;
+      group_indices.push_back(a);
+      group_indices.push_back(b);
+      in_group[a] = true;
+      in_group[b] = true;
+      hier::BoxList<DIM> group;
+      group.appendItem(current[a]);
+      group.appendItem(current[b]);
+      hier::Box<DIM> merged(current[a]);
+      merged += current[b];
+      for (bool grew = true; grew; ) {
+         grew = false;
+         const std::vector<int> meets_merged =
+            findCurrentOverlaps(merged, *tree, no_growth, current, listed);
+         for (unsigned int f = 0; f < meets_merged.size(); f++) {
+            const int k = meets_merged[f];
+            if (!in_group[k]) {
+               in_group[k] = true;
+               group_indices.push_back(k);
+               group.appendItem(current[k]);
+               merged += current[k];
+               grew = true;
+            }
+         }
+      }
+      // Clear the marks for the next pair.
+      for (unsigned int g = 0; g < group_indices.size(); g++) {
+         in_group[group_indices[g]] = false;
+      }
+
+      // Step 1.
+      const hier::BoxList<DIM> added(cellsAddedByMerge(merged, group));
+      double added_cells = 0.0;
+      for (typename hier::BoxList<DIM>::Iterator c(added); c; c++) {
+         added_cells += static_cast<double>(c().size64());
+      }
+      const double merged_cells = static_cast<double>(merged.size64());
+      if (liesIn(added, nesting_tree) && liesIn(added, coarse_level_boxes) &&
+          !needsExtensionToDomainBoundary(merged, physical_domain,
+                                          extend_width) &&
+          merged_cells - added_cells >= combine_efficiency * merged_cells) {
+         for (unsigned int g = 0; g < group_indices.size(); g++) {
+            current[group_indices[g]] = hier::Box<DIM>();
+         }
+         stack.pop_back();
+         const int m = static_cast<int>(current.size());
+         current.push_back(merged);
+         listed.push_back(m);
+         buildTreeIfListIsLong(tree, tree_boxes, listed, current, list_limit);
+         position.push_back(static_cast<int>(stack.size()));
+         stack.push_back(m);
+         continue;
+      }
+
+      /*
+       * Steps 2 and 3.  A box that mergeNarrowBoxes() merges lies in the
+       * bounding box of the pair and may not meet the boxes outside the
+       * pair.
+       */
+      const hier::Box<DIM> box_a(current[a]);
+      const hier::Box<DIM> box_b(current[b]);
+      hier::Box<DIM> pair_box(box_a);
+      pair_box += box_b;
+      const std::vector<int> meets_pair =
+         findCurrentOverlaps(pair_box, *tree, no_growth, current, listed);
+      hier::BoxList<DIM> other_list;
+      for (unsigned int f = 0; f < meets_pair.size(); f++) {
+         if (meets_pair[f] != a && meets_pair[f] != b) {
+            other_list.appendItem(current[meets_pair[f]]);
+         }
+      }
+      const hier::BoxArray<DIM> other_array(other_list);
+      const hier::BoxTree<DIM> other_boxes(other_array);
+
+      const bool b_is_small =
+         box_b.size64() < box_a.size64() ||
+         (box_b.size64() == box_a.size64() && boxPrecedes(box_b, box_a));
+      const hier::Box<DIM>& small = b_is_small ? box_b : box_a;
+      const hier::Box<DIM>& large = b_is_small ? box_a : box_b;
+      hier::BoxList<DIM> small_trim(small);
+      small_trim.removeIntersections(large);
+      small_trim.appendItem(large);
+      hier::BoxList<DIM> large_trim(large);
+      large_trim.removeIntersections(small);
+      large_trim.appendItem(small);
+
+      hier::BoxList<DIM> trimmed;
+      bool resolved = false;
+      for (unsigned int w = 0; w < trim_widths.size() && !resolved; w++) {
+         trimmed = mergeNarrowBoxes(small_trim, other_boxes, nesting_tree,
+                                    coarse_level_boxes, trim_widths[w]);
+         resolved = isAcceptableReplacement(trimmed, box_a, box_b,
+                                            physical_domain, trim_widths[w],
+                                            extend_width);
+         if (!resolved) {
+            trimmed = mergeNarrowBoxes(large_trim, other_boxes, nesting_tree,
+                                       coarse_level_boxes, trim_widths[w]);
+            resolved = isAcceptableReplacement(trimmed, box_a, box_b,
+                                               physical_domain,
+                                               trim_widths[w], extend_width);
+         }
+      }
+      if (resolved) {
+         current[a] = hier::Box<DIM>();
+         current[b] = hier::Box<DIM>();
+         stack.pop_back();
+         const hier::BoxArray<DIM> trimmed_array(trimmed);
+         for (int t = trimmed_array.getNumberOfBoxes() - 1; t >= 0; t--) {
+            const int m = static_cast<int>(current.size());
+            current.push_back(trimmed_array[t]);
+            listed.push_back(m);
+            buildTreeIfListIsLong(tree, tree_boxes, listed, current,
+                                  list_limit);
+            position.push_back(static_cast<int>(stack.size()));
+            stack.push_back(m);
+         }
+         continue;
+      }
+
+      // Name the changes of the input that can remove the overlap.
+      std::string advice;
+      if (fine_level_number > 1) {
+         advice += "Tag more cells on level "
+            + tbox::Utilities::intToString(fine_level_number - 2)
+            + ", so that level "
+            + tbox::Utilities::intToString(fine_level_number - 1)
+            + " covers a larger region around these boxes, or reduce "
+            + "proper_nesting_buffer.\n";
+      }
+      if (!d_allow_patches_smaller_than_minimum_size_to_prevent_overlaps) {
+         advice += "Setting allow_patches_smaller_than_minimum_size_to_"
+                   "prevent_overlaps = TRUE can remove the overlap.\n";
+      }
+
+      TBOX_ERROR(d_object_name << ":  Cannot remove the overlap of new boxes "
+         << box_a << " and " << box_b << " on level "
+         << fine_level_number << ", in the index space of level "
+         << fine_level_number - 1 << ". Trimming either box leaves a box "
+         << "narrower than " << trim_widths.back() << ", or one that is "
+         << "closer to the domain boundary than the ghost width but does not "
+         << "touch it. The merged box " << merged << " adds cells outside the "
+         << "proper nesting boxes or the boxes of level "
+         << fine_level_number - 1 << ", is less efficient than "
+         << "combine_efficiency, or is closer to the domain boundary than the "
+         << "ghost width but does not touch it.\n" << advice);
+   }
+
+   hier::BoxList<DIM> result;
+   for (unsigned int k = 0; k < done.size(); k++) {
+      if (!current[done[k]].empty()) {
+         result.appendItem(current[done[k]]);
+      }
+   }
+   boxes = result;
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Grow each box smaller than min_size within the nesting domain without *
+* entering the other boxes.  A box that this leaves narrower than       *
+* min_width lies between other boxes.  If the union of the box and a    *
+* neighbor can be cut into boxes at least min_width wide, the two boxes *
+* are replaced by those.  Otherwise the box is grown within the nesting *
+* domain alone, as SAMRAI does, which can make it overlap another box.  *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> void GriddingAlgorithm<DIM>::growBoxesAroundOtherBoxes(
+   hier::BoxList<DIM>& boxes,
+   const hier::BoxList<DIM>& nesting_domain,
+   const hier::BoxList<DIM>& physical_domain,
+   const hier::IntVector<DIM>& min_size,
+   const hier::IntVector<DIM>& min_width,
+   const hier::IntVector<DIM>& extend_width)
+{
+   /*
+    * A box grows by less than min_size in each direction, so a search of
+    * the tree with the region grown by min_size finds the boxes that
+    * growth changed.  The boxes that a retile adds, and the boxes that
+    * growth or a retile takes past that margin, are listed.
+    */
+   hier::BoxArray<DIM> tree_boxes(boxes);
+   tbox::Pointer< hier::BoxTree<DIM> > tree(
+      new hier::BoxTree<DIM>(tree_boxes));
+   const int n = tree_boxes.getNumberOfBoxes();
+   const double list_limit = 32.0 + 8.0 * std::sqrt(static_cast<double>(n));
+   std::vector< hier::Box<DIM> > current(n);
+   for (int k = 0; k < n; k++) {
+      current[k] = tree_boxes[k];
+   }
+   std::vector<int> listed;
+   std::vector<bool> is_listed(n, false);
+   const hier::BoxArray<DIM> nesting_array(nesting_domain);
+   const hier::BoxTree<DIM> nesting_tree(nesting_array);
+   tbox::Array<int> nesting_found;
+   for (int i = 0; i < static_cast<int>(current.size()); i++) {
+      const hier::Box<DIM> box(current[i]);
+      if (box.numberCells() >= min_size) {
+         continue;
+      }
+
+      /*
+       * The box can grow only within min_size of itself, and only the
+       * cells there decide how far growBoxesWithinDomain() grows it.
+       */
+      const hier::Box<DIM> growth_region(hier::Box<DIM>::grow(box, min_size));
+      hier::BoxList<DIM> nesting_near;
+      nesting_tree.findOverlapIndices(nesting_found, growth_region);
+      for (int f = 0; f < nesting_found.getSize(); f++) {
+         nesting_near.appendItem(
+            nesting_array[nesting_found[f]] * growth_region);
+      }
+      hier::BoxList<DIM> domain(nesting_near);
+      const std::vector<int> nearby =
+         findCurrentOverlaps(growth_region, *tree, min_size, current, listed);
+      for (unsigned int f = 0; f < nearby.size(); f++) {
+         if (nearby[f] != i) {
+            domain.removeIntersections(current[nearby[f]]);
+         }
+      }
+
+      // growBoxesWithinDomain() does not limit growth in an empty domain.
+      hier::BoxList<DIM> grown(box);
+      if (!domain.isEmpty()) {
+         hier::BoxUtilities<DIM>::growBoxesWithinDomain(grown, domain,
+                                                        min_size);
+      }
+      if (!(grown.getFirstItem().numberCells() >= min_width)) {
+         const std::vector<int> neighbors =
+            findCurrentOverlaps(
+               hier::Box<DIM>::grow(box, hier::IntVector<DIM>(1)), *tree,
+               min_size, current, listed);
+         bool retiled = false;
+         for (unsigned int f = 0; f < neighbors.size() && !retiled; f++) {
+            const int j = neighbors[f];
+            if (j == i) {
+               continue;
+            }
+            const hier::BoxList<DIM> retiled_boxes(
+               retileWithNeighbor(box, current[j], physical_domain,
+                                  min_width, extend_width));
+            if (!retiled_boxes.isEmpty()) {
+               typename hier::BoxList<DIM>::Iterator p(retiled_boxes);
+               current[i] = p();
+               p++;
+               current[j] = p();
+               p++;
+               const int changed[2] = {i, j};
+               for (int c = 0; c < 2; c++) {
+                  const int k = changed[c];
+                  if (!is_listed[k] &&
+                      !hier::Box<DIM>::grow(tree_boxes[k], min_size)
+                       .contains(current[k])) {
+                     is_listed[k] = true;
+                     listed.push_back(k);
+                  }
+               }
+               for ( ; p; p++) {
+                  listed.push_back(static_cast<int>(current.size()));
+                  current.push_back(p());
+                  is_listed.push_back(true);
+               }
+               if (buildTreeIfListIsLong(tree, tree_boxes, listed, current,
+                                         list_limit)) {
+                  is_listed.assign(current.size(), false);
+               }
+               retiled = true;
+            }
+         }
+         if (retiled) {
+            continue;
+         }
+         grown = hier::BoxList<DIM>(box);
+         hier::BoxUtilities<DIM>::growBoxesWithinDomain(grown, nesting_near,
+                                                        min_size);
+      }
+      current[i] = grown.getFirstItem();
+      if (!is_listed[i] &&
+          !hier::Box<DIM>::grow(tree_boxes[i], min_size).contains(current[i])) {
+         is_listed[i] = true;
+         listed.push_back(i);
+         if (buildTreeIfListIsLong(tree, tree_boxes, listed, current,
+                                   list_limit)) {
+            is_listed.assign(current.size(), false);
+         }
+      }
+   }
+   boxes = hier::BoxList<DIM>();
+   for (unsigned int k = 0; k < current.size(); k++) {
+      boxes.appendItem(current[k]);
+   }
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Cut the union of box and a neighbor that meets one of its faces.      *
+* The box must lie within the extent of the neighbor in one direction   *
+* across that face and match it in the others.  The union is then cut   *
+* across that direction where the box ends.  Of the boxes that result,  *
+* the middle one contains the box, and the ones before and after it     *
+* hold only cells of the neighbor.                                      *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> hier::BoxList<DIM>
+GriddingAlgorithm<DIM>::retileWithNeighbor(
+   const hier::Box<DIM>& box,
+   const hier::Box<DIM>& neighbor,
+   const hier::BoxList<DIM>& physical_domain,
+   const hier::IntVector<DIM>& min_width,
+   const hier::IntVector<DIM>& extend_width)
+{
+   for (int d = 0; d < DIM; d++) {
+      if (box.upper(d) + 1 != neighbor.lower(d) &&
+          neighbor.upper(d) + 1 != box.lower(d)) {
+         continue;
+      }
+      for (int e = 0; e < DIM; e++) {
+         if (e == d) {
+            continue;
+         }
+         bool fits = (box.lower(e) >= neighbor.lower(e) &&
+                      box.upper(e) <= neighbor.upper(e));
+         for (int k = 0; k < DIM; k++) {
+            if (k != d && k != e &&
+                (box.lower(k) != neighbor.lower(k) ||
+                 box.upper(k) != neighbor.upper(k))) {
+               fits = false;
+            }
+         }
+         if (!fits) {
+            continue;
+         }
+
+         hier::BoxList<DIM> retiled;
+         hier::Box<DIM> middle(neighbor);
+         middle.lower(e) = box.lower(e);
+         middle.upper(e) = box.upper(e);
+         retiled.appendItem(middle + box);
+         if (neighbor.lower(e) < box.lower(e)) {
+            hier::Box<DIM> before(neighbor);
+            before.upper(e) = box.lower(e) - 1;
+            retiled.appendItem(before);
+         }
+         if (neighbor.upper(e) > box.upper(e)) {
+            hier::Box<DIM> after(neighbor);
+            after.lower(e) = box.upper(e) + 1;
+            retiled.appendItem(after);
+         }
+
+         // The overlap removal merges a pair whose union is a box.
+         if (retiled.getNumberOfItems() > 1 &&
+             isAcceptableReplacement(retiled, box, neighbor, physical_domain,
+                                     min_width, extend_width)) {
+            return(retiled);
+         }
+      }
+   }
+   return(hier::BoxList<DIM>());
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Return the cells of a merged box outside the boxes that it replaces.  *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> hier::BoxList<DIM>
+GriddingAlgorithm<DIM>::cellsAddedByMerge(
+   const hier::Box<DIM>& merged,
+   const hier::BoxList<DIM>& replaced)
+{
+   hier::BoxList<DIM> added(merged);
+   added.removeIntersections(replaced);
+   return(added);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Check whether every cell of a list of boxes lies in a region.         *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool GriddingAlgorithm<DIM>::liesIn(
+   const hier::BoxList<DIM>& cells,
+   const hier::BoxTree<DIM>& region)
+{
+   hier::BoxList<DIM> outside(cells);
+   region.removeIntersections(outside);
+   return(outside.isEmpty());
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Merge the narrow boxes of a trim with other boxes of the trim.        *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> hier::BoxList<DIM>
+GriddingAlgorithm<DIM>::mergeNarrowBoxes(
+   const hier::BoxList<DIM>& trimmed,
+   const hier::BoxTree<DIM>& other_boxes,
+   const hier::BoxTree<DIM>& nesting_domain,
+   const hier::BoxTree<DIM>& coarse_level_boxes,
+   const hier::IntVector<DIM>& min_width)
+{
+   hier::BoxList<DIM> result(trimmed);
+   tbox::Array<int> found;
+   for (bool merged_any = true; merged_any; ) {
+      merged_any = false;
+      const hier::BoxArray<DIM> array(result);
+      const int n = array.getNumberOfBoxes();
+      for (int i = 0; i < n && !merged_any; i++) {
+         if (array[i].numberCells() >= min_width) {
+            continue;
+         }
+         for (int j = 0; j < n && !merged_any; j++) {
+            if (j == i) {
+               continue;
+            }
+            hier::Box<DIM> merged_box(array[i]);
+            merged_box += array[j];
+
+            bool meets_other_box = false;
+            for (int k = 0; k < n; k++) {
+               if (k != i && k != j && merged_box.intersects(array[k])) {
+                  meets_other_box = true;
+               }
+            }
+            other_boxes.findOverlapIndices(found, merged_box);
+            if (meets_other_box || found.getSize() > 0) {
+               continue;
+            }
+
+            hier::BoxList<DIM> replaced;
+            replaced.appendItem(array[i]);
+            replaced.appendItem(array[j]);
+            const hier::BoxList<DIM> added(
+               cellsAddedByMerge(merged_box, replaced));
+            if (liesIn(added, nesting_domain) &&
+                liesIn(added, coarse_level_boxes)) {
+               result.clearItems();
+               for (int k = 0; k < n; k++) {
+                  if (k != j) {
+                     result.appendItem(k == i ? merged_box : array[k]);
+                  }
+               }
+               merged_any = true;
+            }
+         }
+      }
+   }
+   return(result);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Check the boxes that replace a pair in a trim or a retile.            *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool GriddingAlgorithm<DIM>::isAcceptableReplacement(
+   const hier::BoxList<DIM>& replacement,
+   const hier::Box<DIM>& box_a,
+   const hier::Box<DIM>& box_b,
+   const hier::BoxList<DIM>& physical_domain,
+   const hier::IntVector<DIM>& min_width,
+   const hier::IntVector<DIM>& extend_width)
+{
+   for (typename hier::BoxList<DIM>::Iterator p(replacement); p; p++) {
+      if (!(p().numberCells() >= min_width)) {
+         return(false);
+      }
+      if (p() != box_a && p() != box_b &&
+          needsExtensionToDomainBoundary(p(), physical_domain,
+                                         extend_width)) {
+         return(false);
+      }
+   }
+   return(true);
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Check whether extension to the domain boundary would change a box.    *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool
+GriddingAlgorithm<DIM>::needsExtensionToDomainBoundary(
+   const hier::Box<DIM>& box,
+   const hier::BoxList<DIM>& physical_domain,
+   const hier::IntVector<DIM>& extend_width)
+{
+   hier::Box<DIM> extended(box);
+   return(hier::BoxUtilities<DIM>::extendBoxToDomainBoundary(
+             extended, physical_domain, extend_width));
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Order boxes of the same size by lower corner, then upper corner.      *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool GriddingAlgorithm<DIM>::boxPrecedes(
+   const hier::Box<DIM>& box,
+   const hier::Box<DIM>& other)
+{
+   if (box.lower() != other.lower()) {
+      const int* lower = box.lower();
+      const int* other_lower = other.lower();
+      return(std::lexicographical_compare(lower, lower + DIM,
+                                          other_lower, other_lower + DIM));
+   }
+   const int* upper = box.upper();
+   const int* other_upper = other.upper();
+   return(std::lexicographical_compare(upper, upper + DIM,
+                                       other_upper, other_upper + DIM));
 }
 
 /*
