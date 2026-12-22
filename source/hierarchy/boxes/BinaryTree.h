@@ -17,10 +17,13 @@
 
 #include "Box.h"
 #include "BoxArray.h"
+#include "BoxTree.h"
 #include "ProcessorMapping.h"
 #include "tbox/Array.h"
 
 #include "tbox/SAMRAI_MPI.h"
+
+#include <vector>
 
 namespace SAMRAI {
    namespace hier {
@@ -104,6 +107,34 @@ public:
    void partialBcast(const Box<DIM> &participants_box, 
                      int &value);
 
+   /**
+    * Returns the processors that own a patch that intersects "box,"
+    * sorted in increasing order and without repeats.  This is the
+    * search that each function above does for its box.
+    *
+    * Each function above also has a version that takes this list
+    * in place of the box and gives the same result; the version of
+    * findParticipatingDescendants() returns the descendants.  A
+    * caller that makes several calls about one box can search once
+    * and pass the list to each call.  A list that is not in
+    * increasing order without repeats is an error.
+    */
+   std::vector<int> findParticipants(const Box<DIM> &box) const;
+
+   bool participates(int node_id,
+                     const std::vector<int> &participants) const;
+   int findParticipatingAnscestor(
+      const std::vector<int> &participants) const;
+   std::vector<int> findParticipatingDescendants(
+      const std::vector<int> &participants) const;
+   void reduce(const std::vector<int> &participants,
+               int *data,
+               int len) const;
+   void partialBcast(const std::vector<int> &participants,
+                     Box<DIM> &box_to_bcast) const;
+   void partialBcast(const std::vector<int> &participants,
+                     int &value) const;
+
    /*
     * Returns a new group and communicator that contains a subset
     * of the processors that are members of the old group and 
@@ -123,24 +154,24 @@ private:
     * Returns the parent of "node" (by definition, the root of the
     * tree is its own parent).
     */
-   int findParent(int node);
+   int findParent(int node) const;
 
    /*
     * Returns the left child of "node;" if node has no left child,
     * returns -1.
     */
-   int findLeftChild(int node);
+   int findLeftChild(int node) const;
 
    /*
     * Returns the right child of "node;" if node has no right child,
     * returns -1.
     */
-   int findRightChild(int node);
+   int findRightChild(int node) const;
 
    /*
     * Returns the root of the tree.
     */
-   int findRoot();
+   int findRoot() const;
 
    struct binTreeNode {
       int id;
@@ -151,11 +182,33 @@ private:
 
    /*
     * Recursive call; if node_id participates in the histogram
-    * reduction operation, add it to the d_descendants and
+    * reduction operation, append it to descendants and
     * return; else, recurse on left and right children (if
-    * they exist)
+    * they exist).  Subtrees without participants are skipped.
     */
-   void preorderComputation(int node_id, const Box<DIM> &box);
+   void preorderComputation(int node_id,
+                            const std::vector<int> &participants,
+                            std::vector<int> &descendants) const;
+
+   /*
+    * Returns true if node_id or one of its descendants in the tree is
+    * in participants.
+    */
+   bool subtreeHasParticipant(int node_id,
+                              const std::vector<int> &participants) const;
+
+   /*
+    * Same as participates(), without checking participants, for use
+    * in loops.
+    */
+   bool isParticipant(int node_id,
+                      const std::vector<int> &participants) const;
+
+   /*
+    * Stops with an error unless participants is in increasing order
+    * without repeats, as findParticipants() returns it.
+    */
+   static void checkParticipants(const std::vector<int> &participants);
 
 
   /*
@@ -168,14 +221,14 @@ private:
    int d_root;
 
    ProcessorMapping d_mapping;
-   tbox::Array< Box<DIM> > d_boxes;
-   tbox::Array<int> d_first;
 
    /*
-    * work space used in findParticipatingDescendants()
+    * The boxes of the level, for finding the processors that own a box
+    * that intersects a given box.  The tree contains no periodic images:
+    * a processor participates only when one of its boxes intersects the
+    * given box itself.
     */
-   tbox::Array<int> d_descendants;
-   int d_descendants_len;
+   BoxTree<DIM> d_box_tree;
 
    int d_myid;
 };
