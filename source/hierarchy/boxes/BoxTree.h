@@ -13,6 +13,8 @@
 #include "SAMRAI_config.h"
 
 #include <stdlib.h>
+#include <array>
+#include <cstdint>
 #include <utility>
 #include <vector>
 
@@ -229,11 +231,11 @@ private:
     */
    struct SizeClass
    {
-      IntVector<DIM> bin_size;
+      std::array<std::int64_t,DIM> bin_size;
       Box<DIM> bounding_box;
-      IntVector<DIM> number_bins;
+      std::array<std::int64_t,DIM> number_bins;
       bool dense;
-      std::vector< IntVector<DIM> > bins;
+      std::vector< std::array<std::int64_t,DIM> > bins;
       std::vector<int> bin_start;
       std::vector<int> bin_entries;
    };
@@ -263,7 +265,8 @@ private:
     * @brief Return the position of bin in size_class, or -1 if a sparse
     * class does not hold it.
     */
-   static int findBin(const SizeClass& size_class, const IntVector<DIM>& bin);
+   static int findBin(const SizeClass& size_class,
+                      const std::array<std::int64_t,DIM>& bin);
 
    /*!
     * @brief Set lower and upper to the bins of size_class that region
@@ -271,31 +274,41 @@ private:
     */
    static bool getBinRange(const SizeClass& size_class,
                            const Box<DIM>& region,
-                           IntVector<DIM>& lower, IntVector<DIM>& upper);
+                           std::array<std::int64_t,DIM>& lower,
+                           std::array<std::int64_t,DIM>& upper);
 
    /*!
     * @brief Return the number of bin in a dense size class.
     */
    static int denseBinNumber(const SizeClass& size_class,
-                             const IntVector<DIM>& bin);
+                             const std::array<std::int64_t,DIM>& bin);
 
    /*!
     * @brief Order bins by their last index first, as dense bin numbers are.
     */
-   static bool lessBin(const IntVector<DIM>& a, const IntVector<DIM>& b);
+   static bool lessBin(const std::array<std::int64_t,DIM>& a,
+                       const std::array<std::int64_t,DIM>& b);
 
    /*!
     * @brief Order (bin, entry) pairs by bin, then by entry.
     */
-   static bool lessEntry(const std::pair< IntVector<DIM>, int >& a,
-                         const std::pair< IntVector<DIM>, int >& b);
+   static bool lessEntry(
+      const std::pair< std::array<std::int64_t,DIM>, int >& a,
+      const std::pair< std::array<std::int64_t,DIM>, int >& b);
 
    /*!
     * @brief Advance bin through lower to upper, first index fastest, and
     * return false after the last bin.
     */
-   static bool nextBin(IntVector<DIM>& bin, const IntVector<DIM>& lower,
-                       const IntVector<DIM>& upper);
+   static bool nextBin(std::array<std::int64_t,DIM>& bin,
+                       const std::array<std::int64_t,DIM>& lower,
+                       const std::array<std::int64_t,DIM>& upper);
+
+   /*!
+    * @brief Return the number of cells of box in direction d, which may
+    * exceed INT_MAX.
+    */
+   static std::int64_t numberCells(const Box<DIM>& box, const int d);
 
    /*!
     * @brief Up to this many entries are scanned instead of binned.
