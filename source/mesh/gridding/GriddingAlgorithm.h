@@ -832,7 +832,6 @@ private:
    static int s_instance_counter;
    static int s_tag_indx;
    static int s_buf_tag_indx;
-   static int s_buf_tag_ghost_width;
 
    /*
     * The object name is used for error reporting and accessing

@@ -61,7 +61,6 @@ namespace SAMRAI {
 template<int DIM> int GriddingAlgorithm<DIM>::s_instance_counter = 0;
 template<int DIM> int GriddingAlgorithm<DIM>::s_tag_indx = -1;
 template<int DIM> int GriddingAlgorithm<DIM>::s_buf_tag_indx = -1;
-template<int DIM> int GriddingAlgorithm<DIM>::s_buf_tag_ghost_width = 1;
 
 /*
 *************************************************************************
@@ -131,10 +130,9 @@ template<int DIM> GriddingAlgorithm<DIM>::GriddingAlgorithm(
                                                 hier::IntVector<DIM>(0));
    }
    if (s_buf_tag_indx < 0) {
-      s_buf_tag_ghost_width = 1;
       s_buf_tag_indx =
          var_db->registerInternalSAMRAIVariable(
-            d_buf_tag, hier::IntVector<DIM>(s_buf_tag_ghost_width));
+            d_buf_tag, hier::IntVector<DIM>(1));
    }
 
    d_tag_indx = s_tag_indx;
@@ -1966,15 +1964,16 @@ template<int DIM> void GriddingAlgorithm<DIM>::resetTagBufferingData(
     * so the new registration gets the old index back, and the index and
     * fill algorithm that each object holds stay valid.
     */
-   if (tag_buffer > s_buf_tag_ghost_width) {
-      hier::VariableDatabase<DIM>* var_db =
-         hier::VariableDatabase<DIM>::getDatabase();
+   hier::VariableDatabase<DIM>* var_db =
+      hier::VariableDatabase<DIM>::getDatabase();
+   const int ghost_width = var_db->getPatchDescriptor()->
+      getPatchDataFactory(s_buf_tag_indx)->getGhostCellWidth().min();
+   if (tag_buffer > ghost_width) {
       const int old_buf_tag_indx = s_buf_tag_indx;
       var_db->removeInternalSAMRAIVariablePatchDataIndex(s_buf_tag_indx);
-      s_buf_tag_ghost_width = tag_buffer;
       s_buf_tag_indx =
          var_db->registerInternalSAMRAIVariable(
-            d_buf_tag, hier::IntVector<DIM>(s_buf_tag_ghost_width));
+            d_buf_tag, hier::IntVector<DIM>(tag_buffer));
       TBOX_ASSERT(s_buf_tag_indx == old_buf_tag_indx);
    }
 }
@@ -2575,7 +2574,6 @@ template<int DIM> void GriddingAlgorithm<DIM>::printClassData(std::ostream& os) 
    os << "   static data members:" << std::endl;
    os << "      s_tag_indx = " << s_tag_indx << std::endl;
    os << "      s_buf_tag_indx = " << s_buf_tag_indx << std::endl;
-   os << "      s_buf_tag_ghost_width = " << s_buf_tag_ghost_width << std::endl;
    os << "GriddingAlgorithm<DIM>: this = "
       << (GriddingAlgorithm<DIM>*)this << std::endl;
    os << "d_object_name = " << d_object_name << std::endl;
