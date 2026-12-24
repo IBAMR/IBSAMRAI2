@@ -254,7 +254,7 @@ template<int DIM> void BinaryTree<DIM>::reduce(const Box<DIM> &box, int *data, i
       for (int j=0; j<rcv_ct; ++j) {
          int source = descendants[j];
          MPI_Irecv(buf_in+j*len, len, MPI_INT, source, 
-                  0, MPI_COMM_WORLD, request+j);
+                  0, tbox::SAMRAI_MPI::getCommunicator(), request+j);
       }
 
       //wait for all recvs to finish
@@ -276,7 +276,7 @@ template<int DIM> void BinaryTree<DIM>::reduce(const Box<DIM> &box, int *data, i
    //send the result (i.e., the partially reduced data) to an ancestor
    if (d_myid != findRoot()) {
       int anscestor = findParticipatingAnscestor(box);
-      MPI_Send(data, len, MPI_INT, anscestor, 0, MPI_COMM_WORLD);
+      MPI_Send(data, len, MPI_INT, anscestor, 0, tbox::SAMRAI_MPI::getCommunicator());
    }
 #endif
 }
@@ -333,7 +333,7 @@ template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participant
    if (d_myid != findRoot()) {
      int anscestor = findParticipatingAnscestor(participants_box);
      MPI_Status status;
-     MPI_Recv(&value, 1, MPI_INT, anscestor, 0, MPI_COMM_WORLD, &status);
+     MPI_Recv(&value, 1, MPI_INT, anscestor, 0, tbox::SAMRAI_MPI::getCommunicator(), &status);
    }
 
    /*
@@ -351,7 +351,7 @@ template<int DIM> void BinaryTree<DIM>::partialBcast(const Box<DIM> &participant
       for (int j=0; j<send_ct; ++j) {
          int dest = descendants[j];
          MPI_Isend(&value, 1, MPI_INT, dest, 
-                   0, MPI_COMM_WORLD, request+j);
+                   0, tbox::SAMRAI_MPI::getCommunicator(), request+j);
       }
       //wait for all sends to finish
       MPI_Waitall(send_ct, request, status);
@@ -389,7 +389,7 @@ template<int DIM> void BinaryTree<DIM>::buildParticipatingCommunicator(
    MPI_Group old_group, world_group;
    MPI_Comm_size(old_comm, &old_np);
    MPI_Comm_group(old_comm, &old_group);
-   MPI_Comm_group(MPI_COMM_WORLD, &world_group);
+   MPI_Comm_group(tbox::SAMRAI_MPI::getCommunicator(), &world_group);
 
    /*
     * translate (map) the ranks of the processors in the old_group 

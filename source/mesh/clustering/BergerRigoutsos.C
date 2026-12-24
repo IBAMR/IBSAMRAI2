@@ -176,7 +176,7 @@ template<int DIM> void BergerRigoutsos<DIM>::findBoxesContainingTags(
       findBoxesContainingTagsCommunicators(boxes, level, index, tag_val,
                                            bound_box, min_box, 
                                            efficiency_tol, combine_tol,
-                                           0, tbox::SAMRAI_MPI::commWorld,
+                                           0, tbox::SAMRAI_MPI::getCommunicator(),
                                            local_patch_tree,
                                            local_patch_numbers);
    }
