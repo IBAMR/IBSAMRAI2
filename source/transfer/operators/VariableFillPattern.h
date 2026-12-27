@@ -150,6 +150,36 @@ public:
    virtual bool restrictOverlapsToOwnedData() const;
 
    /*!
+    * Return true if a refine schedule fills the cells of items with this
+    * pattern from coarser levels where same-level sources do not cover
+    * them; otherwise, return false.  The default returns true.
+    *
+    * An item whose pattern returns false is filled only from the source
+    * level, at the resolution of the destination, and by the physical
+    * boundary conditions, out to the ghost width of its own data.  Its
+    * refine operator is never applied.  It does not enlarge the region
+    * that the schedule fills from coarser levels, and it is not part of
+    * the schedules for the coarser levels.
+    *
+    * The scratch component of such an item must be its destination
+    * component, which is an error otherwise.  A cell that no source
+    * covers, including an interior cell when the source level is not the
+    * destination level, then keeps its value.
+    *
+    * Data of an item that is not filled from coarser levels do not exist
+    * on the temporary coarser levels of the schedule, but a
+    * RefinePatchStrategy still runs there.  It must not access such data.
+    *
+    * The function must return the same value every time it is called on
+    * a pattern from its registration until the schedules made with it are
+    * gone, and the value must not depend on the target patch level
+    * number.  All items of a class must agree, so the pattern is part of
+    * the class identity: two items whose patterns have the same type but
+    * return different values are in different classes.
+    */
+   virtual bool fillsFromCoarserLevels() const;
+
+   /*!
     * Return the maximum ghost width of the boundary stencil.  The default
     * implementation throws an error.
     */

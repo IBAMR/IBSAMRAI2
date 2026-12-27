@@ -156,6 +156,30 @@ template<int DIM> void RefineClasses<DIM>::insertEquivalenceClassItem(
 /*
 *************************************************************************
 *                                                                       *
+* Items whose fill patterns opt out are not filled from coarser levels. *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< RefineClasses<DIM> >
+RefineClasses<DIM>::getClassesFillingFromCoarserLevels() const
+{
+   tbox::Pointer< RefineClasses<DIM> > classes = new RefineClasses<DIM>();
+   for (int nc = 0; nc < d_refine_equivalence_classes.getSize(); nc++) {
+      if (getClassRepresentative(nc).d_var_fill_pattern->
+             fillsFromCoarserLevels()) {
+         const int n = classes->d_refine_equivalence_classes.getSize();
+         classes->d_refine_equivalence_classes.resizeArray(n+1);
+         classes->d_refine_equivalence_classes[n] =
+            d_refine_equivalence_classes[nc];
+      }
+   }
+   return(classes);
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * Check for valid patch data ids, patch data types, and that scratch    *
 * data entry has at least as many ghost cells as destination data entry *
 * and stencil width of operator.  If so, return true; else return false.*
@@ -565,7 +589,9 @@ template<int DIM> bool RefineClasses<DIM>::fillPatternsMatch(
    if (pattern1.isNull() || pattern2.isNull()) {
       return(pattern1.isNull() && pattern2.isNull());
    }
-   return(pattern1->isSamePatternAs(*pattern2));
+   return(pattern1->isSamePatternAs(*pattern2) &&
+          pattern1->fillsFromCoarserLevels() ==
+          pattern2->fillsFromCoarserLevels());
 }
 
 /*
