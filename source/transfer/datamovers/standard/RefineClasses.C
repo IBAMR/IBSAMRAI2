@@ -219,7 +219,7 @@ template<int DIM> bool RefineClasses<DIM>::checkRefineItem(
       TBOX_ERROR("Bad data given to RefineClasses<DIM>...\n"
                  << "It is not a valid operation to copy from `Scratch' patch data \n"
                  << pd->mapIndexToName(scratch_id) << " to `Destination' patch data "
-                 << pd->mapIndexToName(dst_fact) << std::endl);
+                 << pd->mapIndexToName(dst_id) << std::endl);
    }
 
    const hier::IntVector<DIM>& scratch_gcw = scratch_fact->getGhostCellWidth();
@@ -441,7 +441,7 @@ template<int DIM> bool RefineClasses<DIM>::checkPatchDataItemConsistency(
       tbox::Pointer< hier::PatchDataFactory<DIM> > pdf2 =
          pd->getPatchDataFactory(item_id2);
 
-      items_match = ( typeid(*pdf1) == typeid(*pdf2) );
+      items_match = factoriesMatch(pdf1, pdf2);
 
       if (items_match) {
          items_match = ( pdf1->getGhostCellWidth() ==
@@ -452,6 +452,22 @@ template<int DIM> bool RefineClasses<DIM>::checkPatchDataItemConsistency(
 
    return(items_match);
 
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Compare the factory classes, and the parameters that a copy between   *
+* data of the same class requires to agree.                             *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> bool RefineClasses<DIM>::factoriesMatch(
+   const tbox::Pointer< hier::PatchDataFactory<DIM> >& pdf1,
+   const tbox::Pointer< hier::PatchDataFactory<DIM> >& pdf2) const
+{
+   return((typeid(*pdf1) == typeid(*pdf2)) && pdf1->validCopyTo(pdf2));
 }
 
 /*
@@ -478,14 +494,18 @@ template<int DIM> int RefineClasses<DIM>::getEquivalenceClassIndex(
 
    int dst_id = data.d_dst;
    int src_id = data.d_src;
+   int scratch_id = data.d_scratch;
 
    tbox::Pointer< hier::PatchDataFactory<DIM> > dst_pdf =
       pd->getPatchDataFactory(dst_id);
    tbox::Pointer< hier::PatchDataFactory<DIM> > src_pdf =
       pd->getPatchDataFactory(src_id);
+   tbox::Pointer< hier::PatchDataFactory<DIM> > scratch_pdf =
+      pd->getPatchDataFactory(scratch_id);
 
    hier::IntVector<DIM> dst_ghosts = dst_pdf->getGhostCellWidth();
    hier::IntVector<DIM> src_ghosts = src_pdf->getGhostCellWidth();
+   hier::IntVector<DIM> scratch_ghosts = scratch_pdf->getGhostCellWidth();
 
    int num_equiv_classes = d_refine_equivalence_classes.getSize();
    bool equiv_found = false;
@@ -494,6 +514,7 @@ template<int DIM> int RefineClasses<DIM>::getEquivalenceClassIndex(
 
       bool dst_equiv = false;
       bool src_equiv = false;
+      bool scratch_equiv = false;
 
       const typename RefineClasses<DIM>::Data& class_rep = getClassRepresentative(nl);
 
@@ -507,35 +528,46 @@ template<int DIM> int RefineClasses<DIM>::getEquivalenceClassIndex(
        * Check if destinations are equivalent
        */
       if ((dst_ghosts == rep_dst_ghosts) &&
-          (typeid(*dst_pdf) == typeid(*rep_dst_pdf))) {
+          factoriesMatch(dst_pdf, rep_dst_pdf)) {
          dst_equiv = true;
       }
 
       /*
-       * If src_id and dst_id are the same, there is nothing more to check.
-       * Otherwise, if destinations were equivalent, check if sources
-       * are equivalent.
+       * If destinations were equivalent, check if sources are equivalent.
        */
-      if (dst_id == src_id) {
-         src_equiv = dst_equiv;
-      } else if (dst_equiv) {
+      if (dst_equiv) {
          int rep_src_id = class_rep.d_src;
          tbox::Pointer< hier::PatchDataFactory<DIM> > rep_src_pdf =
             pd->getPatchDataFactory(rep_src_id);
          hier::IntVector<DIM> rep_src_ghosts =
             rep_src_pdf->getGhostCellWidth();
          if ((src_ghosts == rep_src_ghosts) &&
-             (typeid(*src_pdf) == typeid(*rep_src_pdf))) {
+             factoriesMatch(src_pdf, rep_src_pdf)) {
             src_equiv = true;
          }
       }
 
       /*
-       * If destinations, sources, and fill patterns are all equivalent,
-       * exit loop and set return value to identify current equivalence
-       * class id.
+       * If sources were equivalent, check if scratch data are equivalent.
        */
-      if (dst_equiv && src_equiv &&
+      if (src_equiv) {
+         int rep_scratch_id = class_rep.d_scratch;
+         tbox::Pointer< hier::PatchDataFactory<DIM> > rep_scratch_pdf =
+            pd->getPatchDataFactory(rep_scratch_id);
+         hier::IntVector<DIM> rep_scratch_ghosts =
+            rep_scratch_pdf->getGhostCellWidth();
+         if ((scratch_ghosts == rep_scratch_ghosts) &&
+             factoriesMatch(scratch_pdf, rep_scratch_pdf)) {
+            scratch_equiv = true;
+         }
+      }
+
+      /*
+       * If destinations, sources, scratch data, and fill patterns are all
+       * equivalent, exit loop and set return value to identify current
+       * equivalence class id.
+       */
+      if (dst_equiv && src_equiv && scratch_equiv &&
           fillPatternsMatch(data.d_var_fill_pattern,
                             class_rep.d_var_fill_pattern)) {
          eq_index = nl;
