@@ -17,6 +17,7 @@
 #endif
 #include "BaseGriddingAlgorithm.h"
 #include "TagAndInitializeStrategy.h"
+#include "ArrayData.h"
 #include "BoxArray.h"
 #include "BoxIOUtility.h"
 #include "BoxList.h"
@@ -677,6 +678,18 @@ private:
       const int tag_value,
       const tbox::Pointer< hier::PatchLevel<DIM> > level,
       const int buffer_size) const;
+
+   /*
+    * In each direction in turn, set the value of each cell of data to the
+    * largest of its value and neighbor_value(v, o) over the cells that
+    * are o <= max_offset cells away in that direction, where v is the
+    * value of such a cell before the pass in that direction.
+    */
+   template<class NeighborValue>
+   static void takeMaxOverNeighbors(
+      pdat::ArrayData<DIM,int>& data,
+      const int max_offset,
+      const NeighborValue& neighbor_value);
 
    /*
     * Extend tags that are within the ghost cell width to the physical
