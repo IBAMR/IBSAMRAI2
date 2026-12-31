@@ -252,7 +252,7 @@ template<int DIM> void BoxTree<DIM>::removeIntersections(BoxList<DIM>& fragments
  * Build the tree only to list the triples in the order of its queries, and
  * index them in that order.  Size class l holds the entries no larger than
  * base * 2^l in every direction and larger than base * 2^(l-1) in some;
- * base(d) is the smallest extent in d.
+ * base[d] is the smallest extent in d.
  */
 template<int DIM> void BoxTree<DIM>::buildIndex(
    const tbox::Array<typename BoxTreeNode<DIM>::Triple>& box_triples,
@@ -281,16 +281,15 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
       return;
    }
 
-   IntVector<DIM> base(0);
+   std::array<std::int64_t,DIM> base;
    bool have_box = false;
    for (int i = 0; i < num_entries; ++i) {
       if (!d_entry_boxes[i].empty()) {
-         if (!have_box) {
-            base = d_entry_boxes[i].numberCells();
-            have_box = true;
-         } else {
-            base.min(d_entry_boxes[i].numberCells());
+         for (int d = 0; d < DIM; ++d) {
+            const std::int64_t n = numberCells(d_entry_boxes[i], d);
+            base[d] = have_box ? std::min(base[d], n) : n;
          }
+         have_box = true;
       }
    }
    if (!have_box) {
@@ -305,8 +304,7 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
       }
       int l = 0;
       for (int d = 0; d < DIM; ++d) {
-         while ((static_cast<long>(base(d)) << l) <
-                d_entry_boxes[i].numberCells(d)) {
+         while ((base[d] << l) < numberCells(d_entry_boxes[i], d)) {
             ++l;
          }
       }
@@ -314,7 +312,7 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
       number_classes = tbox::MathUtilities<int>::Max(number_classes, l + 1);
    }
 
-   std::vector< std::pair< IntVector<DIM>, int > > bin_entries;
+   std::vector< std::pair< std::array<std::int64_t,DIM>, int > > bin_entries;
    for (int l = 0; l < number_classes; ++l) {
       SizeClass size_class;
       for (int i = 0; i < num_entries; ++i) {
@@ -328,21 +326,20 @@ template<int DIM> void BoxTree<DIM>::buildIndex(
       double total_bins = 1.0;
       for (int d = 0; d < DIM; ++d) {
          // A bin wider than the bounding box gives the same single bin.
-         const int extent = size_class.bounding_box.numberCells(d);
-         size_class.bin_size(d) = static_cast<int>(
-            std::min(static_cast<long>(base(d)) << l,
-                     static_cast<long>(extent)));
-         size_class.number_bins(d) =
-            (extent + size_class.bin_size(d) - 1) / size_class.bin_size(d);
-         total_bins *= size_class.number_bins(d);
+         const std::int64_t extent =
+            numberCells(size_class.bounding_box, d);
+         size_class.bin_size[d] = std::min(base[d] << l, extent);
+         size_class.number_bins[d] =
+            (extent + size_class.bin_size[d] - 1) / size_class.bin_size[d];
+         total_bins *= static_cast<double>(size_class.number_bins[d]);
       }
 
       bin_entries.clear();
-      IntVector<DIM> lower(0), upper(0);
+      std::array<std::int64_t,DIM> lower, upper;
       for (int i = 0; i < num_entries; ++i) {
          if (class_of_entry[i] == l) {
             getBinRange(size_class, d_entry_boxes[i], lower, upper);
-            IntVector<DIM> bin(lower);
+            std::array<std::int64_t,DIM> bin = lower;
             do {
                bin_entries.push_back(std::make_pair(bin, i));
             } while (nextBin(bin, lower, upper));
@@ -421,7 +418,7 @@ template<int DIM> int BoxTree<DIM>::findCandidates(
    const Box<DIM>& region,
    std::vector<int>& candidates) const
 {
-   IntVector<DIM> lower(0), upper(0);
+   std::array<std::int64_t,DIM> lower, upper;
    if (!getBinRange(size_class, region, lower, upper)) {
       return 0;
    }
@@ -431,11 +428,11 @@ template<int DIM> int BoxTree<DIM>::findCandidates(
    int contributing_bins = 0;
    double range_bins = 1.0;
    for (int d = 0; d < DIM; ++d) {
-      range_bins *= upper(d) - lower(d) + 1;
+      range_bins *= static_cast<double>(upper[d] - lower[d] + 1);
    }
    if (size_class.dense ||
        range_bins <= static_cast<double>(size_class.bins.size())) {
-      IntVector<DIM> bin(lower);
+      std::array<std::int64_t,DIM> bin = lower;
       do {
          const int b = findBin(size_class, bin);
          if (b >= 0 && start[b] < start[b + 1]) {
@@ -449,8 +446,8 @@ template<int DIM> int BoxTree<DIM>::findCandidates(
       for (std::size_t b = 0; b < size_class.bins.size(); ++b) {
          bool inside = true;
          for (int d = 0; d < DIM; ++d) {
-            inside = inside && lower(d) <= size_class.bins[b](d) &&
-                     size_class.bins[b](d) <= upper(d);
+            inside = inside && lower[d] <= size_class.bins[b][d] &&
+                     size_class.bins[b][d] <= upper[d];
          }
          if (inside) {
             candidates.insert(candidates.end(), entries + start[b],
@@ -464,12 +461,12 @@ template<int DIM> int BoxTree<DIM>::findCandidates(
 
 template<int DIM> int BoxTree<DIM>::findBin(
    const SizeClass& size_class,
-   const IntVector<DIM>& bin)
+   const std::array<std::int64_t,DIM>& bin)
 {
    if (size_class.dense) {
       return denseBinNumber(size_class, bin);
    }
-   typename std::vector< IntVector<DIM> >::const_iterator it =
+   typename std::vector< std::array<std::int64_t,DIM> >::const_iterator it =
       std::lower_bound(size_class.bins.begin(), size_class.bins.end(), bin,
                        lessBin);
    if (it == size_class.bins.end() || lessBin(bin, *it)) {
@@ -480,13 +477,14 @@ template<int DIM> int BoxTree<DIM>::findBin(
 
 template<int DIM> int BoxTree<DIM>::denseBinNumber(
    const SizeClass& size_class,
-   const IntVector<DIM>& bin)
+   const std::array<std::int64_t,DIM>& bin)
 {
-   int b = bin(DIM - 1);
+   // A dense class has at most twice as many bins as entries.
+   std::int64_t b = bin[DIM - 1];
    for (int d = DIM - 2; d >= 0; --d) {
-      b = b * size_class.number_bins(d) + bin(d);
+      b = b * size_class.number_bins[d] + bin[d];
    }
-   return b;
+   return static_cast<int>(b);
 }
 
 /*
@@ -496,18 +494,17 @@ template<int DIM> int BoxTree<DIM>::denseBinNumber(
 template<int DIM> bool BoxTree<DIM>::getBinRange(
    const SizeClass& size_class,
    const Box<DIM>& region,
-   IntVector<DIM>& lower,
-   IntVector<DIM>& upper)
+   std::array<std::int64_t,DIM>& lower,
+   std::array<std::int64_t,DIM>& upper)
 {
    const Box<DIM> clipped = region * size_class.bounding_box;
    if (clipped.empty()) {
       return false;
    }
    for (int d = 0; d < DIM; ++d) {
-      lower(d) = (clipped.lower(d) - size_class.bounding_box.lower(d)) /
-                 size_class.bin_size(d);
-      upper(d) = (clipped.upper(d) - size_class.bounding_box.lower(d)) /
-                 size_class.bin_size(d);
+      const std::int64_t start = size_class.bounding_box.lower(d);
+      lower[d] = (clipped.lower(d) - start) / size_class.bin_size[d];
+      upper[d] = (clipped.upper(d) - start) / size_class.bin_size[d];
    }
    return true;
 }
@@ -516,20 +513,20 @@ template<int DIM> bool BoxTree<DIM>::getBinRange(
  * Order bins by their last index first, as dense bin numbers are ordered.
  */
 template<int DIM> bool BoxTree<DIM>::lessBin(
-   const IntVector<DIM>& a,
-   const IntVector<DIM>& b)
+   const std::array<std::int64_t,DIM>& a,
+   const std::array<std::int64_t,DIM>& b)
 {
    for (int d = DIM - 1; d >= 0; --d) {
-      if (a(d) != b(d)) {
-         return a(d) < b(d);
+      if (a[d] != b[d]) {
+         return a[d] < b[d];
       }
    }
    return false;
 }
 
 template<int DIM> bool BoxTree<DIM>::lessEntry(
-   const std::pair< IntVector<DIM>, int >& a,
-   const std::pair< IntVector<DIM>, int >& b)
+   const std::pair< std::array<std::int64_t,DIM>, int >& a,
+   const std::pair< std::array<std::int64_t,DIM>, int >& b)
 {
    if (lessBin(a.first, b.first)) {
       return true;
@@ -545,18 +542,25 @@ template<int DIM> bool BoxTree<DIM>::lessEntry(
  * return false after the last bin.
  */
 template<int DIM> bool BoxTree<DIM>::nextBin(
-   IntVector<DIM>& bin,
-   const IntVector<DIM>& lower,
-   const IntVector<DIM>& upper)
+   std::array<std::int64_t,DIM>& bin,
+   const std::array<std::int64_t,DIM>& lower,
+   const std::array<std::int64_t,DIM>& upper)
 {
    for (int d = 0; d < DIM; ++d) {
-      if (bin(d) < upper(d)) {
-         ++bin(d);
+      if (bin[d] < upper[d]) {
+         ++bin[d];
          return true;
       }
-      bin(d) = lower(d);
+      bin[d] = lower[d];
    }
    return false;
+}
+
+template<int DIM> std::int64_t BoxTree<DIM>::numberCells(
+   const Box<DIM>& box,
+   const int d)
+{
+   return static_cast<std::int64_t>(box.upper(d)) - box.lower(d) + 1;
 }
 
 }
