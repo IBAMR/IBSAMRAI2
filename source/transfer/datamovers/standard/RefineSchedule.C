@@ -141,6 +141,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_number_refine_items = 0;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
+   d_partial_fill = (fill_pattern != "DEFAULT_FILL");
    setRefineItems(refine_classes);
    initialCheckRefineClassItems();
 
@@ -275,6 +276,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_number_refine_items = 0;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
+   d_partial_fill = (fill_pattern != "DEFAULT_FILL");
    setRefineItems(refine_classes);
    initialCheckRefineClassItems();
 
@@ -393,6 +395,7 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
    d_number_refine_items = 0;
    d_refine_items = (const typename xfer::RefineClasses<DIM>::Data**)NULL;
 
+   d_partial_fill = false;
    setRefineItems(refine_classes);
 
    d_force_boundary_fill       = false;
@@ -416,18 +419,6 @@ template<int DIM>  RefineSchedule<DIM>::RefineSchedule(
 
    bool recursive_schedule = true;
    initializeDomainAndGhostInformation(recursive_schedule);
-
-   /*
-    * Reset the destination level number for the variable fill pattern
-    * objects.
-    */
-   const int num_equiv_classes =
-      d_refine_classes->getNumberOfEquivalenceClasses();
-   for (int nc = 0; nc < num_equiv_classes; nc++) {
-      const typename xfer::RefineClasses<DIM>::Data& rep_item =
-         d_refine_classes->getClassRepresentative(nc);
-      rep_item.d_var_fill_pattern->setTargetPatchLevelNumber(-1);
-   }
 
    /*
     * Finish construction of the communication schedule using the remaining
@@ -876,7 +867,8 @@ template<int DIM> void RefineSchedule<DIM>::finishScheduleConstruction(
 * follows:                                                               *
 *                                                                        *
 *   (1) Allocate scratch space on the destination level if it does       *
-*       not exist.                                                       *
+*       not exist.  If only part of the ghost boxes is filled, copy      *
+*       the destination space into it.                                   *
 *   (2) Call the recursive fill function that will fill the scratch      *
 *       space of the destination level.                                  *
 *   (3) If the scratch and destination spaces are not the same,          *
@@ -903,19 +895,6 @@ template<int DIM> void RefineSchedule<DIM>::fillData(
 
    d_transaction_factory->setTransactionTime(fill_time);
    d_transaction_factory->setRefineItems(d_refine_items, d_number_refine_items);
-
-   /*
-    * Set the destination level number for the variable fill pattern
-    * objects.
-    */
-   const int num_equiv_classes =
-      d_refine_classes->getNumberOfEquivalenceClasses();
-   for (int nc = 0; nc < num_equiv_classes; nc++) {
-      const typename xfer::RefineClasses<DIM>::Data& rep_item =
-         d_refine_classes->getClassRepresentative(nc);
-      rep_item.d_var_fill_pattern->setTargetPatchLevelNumber(
-         d_dst_level->getLevelNumber());
-   }
 
    /*
     * Check whether scratch data needs to be allocated on the destination
@@ -947,16 +926,6 @@ template<int DIM> void RefineSchedule<DIM>::fillData(
     */
 
    d_dst_level->deallocatePatchData(allocate_vector);
-
-   /*
-    * Reset the destination level number for the variable fill pattern
-    * objects.
-    */
-   for (int nc = 0; nc < num_equiv_classes; nc++) {
-      const typename xfer::RefineClasses<DIM>::Data& rep_item =
-         d_refine_classes->getClassRepresentative(nc);
-      rep_item.d_var_fill_pattern->setTargetPatchLevelNumber(-1);
-   }
 
    /*
     * Unset the refine items for all transactions.  These items are
@@ -1210,6 +1179,13 @@ template<int DIM> void RefineSchedule<DIM>::allocateScratchSpace(
    level->allocatePatchData(allocate_vector, fill_time,
       tbox::ArenaManager::getManager()->getScratchAllocator());
 
+   /*
+    * Copy before preprocessing, which may set the scratch data.
+    */
+   if (d_partial_fill && (level == d_dst_level)) {
+      copyDestinationToScratch();
+   }
+
    d_transaction_factory->preprocessScratchSpace(level,
                                                  fill_time,
                                                  preprocess_vector);
@@ -1281,6 +1257,26 @@ template<int DIM> void RefineSchedule<DIM>::allocateDestinationSpace(
    }
 
    d_dst_level->allocatePatchData(allocate_vector, fill_time);
+}
+
+/*
+**************************************************************************
+*                                                                        *
+* Copy the destination space into the scratch space for the items that   *
+* setRefineItems() selected.                                             *
+*                                                                        *
+**************************************************************************
+*/
+
+template<int DIM> void RefineSchedule<DIM>::copyDestinationToScratch() const
+{
+   for (typename hier::PatchLevel<DIM>::Iterator p(d_dst_level); p; p++) {
+      tbox::Pointer< hier::Patch<DIM> > patch = d_dst_level->getPatch(p());
+      for (size_t i = 0; i < d_items_to_copy.size(); i++) {
+         patch->getPatchData(d_items_to_copy[i]->d_scratch)->
+            copy(*patch->getPatchData(d_items_to_copy[i]->d_dst));
+      }
+   }
 }
 
 /*
@@ -2182,10 +2178,12 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
          /*
           * Unless the fill pattern selects the sources of data on patch
           * borders itself, copy each such datum only from the source patch
-          * that owns it (see hier::BoxGeometry).
+          * that owns it (see hier::BoxGeometry).  A schedule that fills a
+          * temporary coarse level uses the box geometries, so it does too.
           */
          const bool take_from_owners = dst_pdf->dataLivesOnPatchBorder() &&
-            rep_item.d_var_fill_pattern->restrictOverlapsToOwnedData();
+            (d_recursive_schedule ||
+             rep_item.d_var_fill_pattern->restrictOverlapsToOwnedData());
          if (take_from_owners && !d_found_owned_border_data[nc]) {
             findOwnedBorderData(d_owned_border_data[nc], fill_boxes,
                                 dst_box, dst_pdf, src_level);
@@ -2226,8 +2224,17 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
             }
             hier::Box<DIM> src_mask( hier::Box<DIM>::shift( test_mask,-shift) );
 
-            tbox::Pointer< hier::BoxOverlap<DIM> > overlap =
-               rep_item.d_var_fill_pattern->calculateOverlapOnLevel(
+            /*
+             * A schedule that fills a temporary coarse level gathers the
+             * data to interpolate from, so it ignores the fill patterns and
+             * uses the box geometries.
+             */
+            tbox::Pointer< hier::BoxOverlap<DIM> > overlap;
+            if (d_recursive_schedule) {
+               overlap = dst_geometry->calculateOverlap(
+                  *src_geometry, src_mask, true, shift);
+            } else {
+               overlap = rep_item.d_var_fill_pattern->calculateOverlapOnLevel(
                   *dst_geometry,
                   *src_geometry,
                   dst_box,
@@ -2235,6 +2242,7 @@ template<int DIM> void RefineSchedule<DIM>::constructScheduleTransactions(
                   true, shift,
                   dst_level->getLevelNumber(),
                   src_level->getLevelNumber());
+            }
             if (take_from_owners && !overlap.isNull() &&
                 !overlap->isOverlapEmpty()) {
                overlap = dst_geometry->restrictOverlapToOwnedData(
@@ -2508,6 +2516,49 @@ template<int DIM> void RefineSchedule<DIM>::setRefineItems(
          l().d_tag = ircount;
 	 d_refine_items[ircount] = &(l());
 	 ircount++;
+      }
+   }
+
+   /*
+    * A partial fill copies the destination data into the scratch data
+    * first.  Leave out scratch data that are also source or destination
+    * data of some item: the copy would overwrite values still needed.
+    */
+   d_items_to_copy.clear();
+   if (d_partial_fill) {
+      hier::ComponentSelector in_use;
+      for (int iri = 0; iri < d_number_refine_items; iri++) {
+         in_use.setFlag(d_refine_items[iri]->d_dst);
+         in_use.setFlag(d_refine_items[iri]->d_src);
+         if (d_refine_items[iri]->d_time_interpolate) {
+            in_use.setFlag(d_refine_items[iri]->d_src_told);
+            in_use.setFlag(d_refine_items[iri]->d_src_tnew);
+         }
+      }
+      for (int iri = 0; iri < d_number_refine_items; iri++) {
+         const typename xfer::RefineClasses<DIM>::Data* item =
+            d_refine_items[iri];
+         if (in_use.isSet(item->d_scratch)) {
+            continue;
+         }
+         for (size_t i = 0; i < d_items_to_copy.size(); i++) {
+            if ((d_items_to_copy[i]->d_scratch == item->d_scratch) &&
+                (d_items_to_copy[i]->d_dst != item->d_dst)) {
+               tbox::Pointer< hier::PatchDescriptor<DIM> > descriptor =
+                  d_dst_level->getPatchDescriptor();
+               TBOX_ERROR("RefineSchedule<DIM>::setRefineItems():  the"
+                          << " destination data\n"
+                          << descriptor->mapIndexToName(
+                                d_items_to_copy[i]->d_dst) << " and "
+                          << descriptor->mapIndexToName(item->d_dst)
+                          << "\nshare the scratch data "
+                          << descriptor->mapIndexToName(item->d_scratch)
+                          << " in a schedule that does not use"
+                          << " DEFAULT_FILL.\nGive each item its own scratch"
+                          << " data." << std::endl);
+            }
+         }
+         d_items_to_copy.push_back(item);
       }
    }
 
