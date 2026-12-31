@@ -151,7 +151,8 @@ public:
    /**
     * Return whether it is valid to copy this SideDataFactory to the 
     * supplied destination patch data factory.  It will return true if 
-    * dst_pdf is SideDataFactory or OutersideDataFactory, false otherwise.
+    * dst_pdf is SideDataFactory with the same direction vector or
+    * OutersideDataFactory, false otherwise.
     */
    bool validCopyTo(
       const tbox::Pointer< hier::PatchDataFactory<DIM> >& dst_pdf) const;   

@@ -168,12 +168,12 @@ bool SideDataFactory<DIM,TYPE>::validCopyTo(
    bool valid_copy = false;
 
    /*
-    * Valid options are SideData and OutersideData.
+    * Valid options are SideData with the same directions and OutersideData.
     */
    if (!valid_copy) {
       tbox::Pointer< SideDataFactory<DIM,TYPE> > sdf = dst_pdf;
       if (!sdf.isNull()) {
-         valid_copy = true;
+         valid_copy = (sdf->getDirectionVector() == d_directions);
       }
    }
 
