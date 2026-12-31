@@ -29,6 +29,8 @@
 #include "tbox/DescribedClass.h"
 #include "tbox/Timer.h"
 
+#include <utility>
+#include <vector>
 
 #ifndef NULL
 #define NULL 0
@@ -466,6 +468,26 @@ public:
     * is built on the first call and kept.
     */
    tbox::Pointer< BoxTree<DIM> > getBoxTree() const;
+
+   /*!
+    * @brief Find the local patches of this level that a schedule may
+    * copy from to fill the remote patches of dst_level.
+    *
+    * This level is the source.  A local patch of this level is paired
+    * with a patch of dst_level that belongs to another processor when the
+    * box of the source patch, or one of its periodic images, overlaps the
+    * box of the destination patch grown by growth.
+    *
+    * Return the pairs (patch number on dst_level, patch number on this
+    * level), sorted.
+    *
+    * The levels must be in the same index space, and growth must be
+    * nonnegative.  This function builds the BoxTree of dst_level if it
+    * does not exist yet.
+    */
+   std::vector< std::pair<int,int> > findRemotePatchOverlaps(
+      PatchLevel<DIM>& dst_level,
+      const IntVector<DIM>& growth);
 
    /**
     * Returns pointer to BinaryTree 
