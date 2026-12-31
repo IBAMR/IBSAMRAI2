@@ -36,7 +36,6 @@ int MPICHX_PARALLELSOCKETS_PARAMETERS;
 namespace SAMRAI {
    namespace tbox {
 
-SAMRAI_MPI::comm SAMRAI_MPI::s_communicator      = (SAMRAI_MPI::comm) 0;
 int      SAMRAI_MPI::s_outgoing_messages = 0;
 int      SAMRAI_MPI::s_outgoing_bytes    = 0;
 int      SAMRAI_MPI::s_incoming_messages = 0;
@@ -44,9 +43,11 @@ int      SAMRAI_MPI::s_incoming_bytes    = 0;
 int      SAMRAI_MPI::s_initialized       = 0; 
 
 #ifdef HAVE_MPI
+SAMRAI_MPI::comm SAMRAI_MPI::s_communicator = MPI_COMM_WORLD;
 SAMRAI_MPI::comm SAMRAI_MPI::commWorld = MPI_COMM_WORLD;
 SAMRAI_MPI::comm SAMRAI_MPI::commNull = MPI_COMM_NULL;
 #else
+SAMRAI_MPI::comm SAMRAI_MPI::s_communicator = 0;
 SAMRAI_MPI::comm SAMRAI_MPI::commWorld = 0;
 SAMRAI_MPI::comm SAMRAI_MPI::commNull = -1;
 #endif
@@ -76,9 +77,8 @@ void SAMRAI_MPI::setCallAbortInSerialInsteadOfExit(bool)
 /*
 **************************************************************************
 *                                                                        *
-* Initialize the static data in the MPI utility class.  This must be     *
-* called after MPI_Init to ensure that the MPI_COMM_WORLD structure      *
-* has been initialized.                                                  *
+* Initialize the message statistics of the MPI utility class.  The       *
+* communicator is unchanged.                                             *
 *                                                                        *
 **************************************************************************
 */
@@ -86,7 +86,6 @@ void SAMRAI_MPI::setCallAbortInSerialInsteadOfExit(bool)
 void SAMRAI_MPI::initialize()
 {
    if (!s_initialized) {
-      s_communicator      = SAMRAI_MPI::commWorld;
       s_outgoing_messages = 0;
       s_outgoing_bytes    = 0;
       s_incoming_messages = 0;

@@ -1208,7 +1208,7 @@ void LayerEdgeSet<DIM>::bridge_shareEdges(
                     MPI_INT,
                     owner,
                     SIZE_EXCHANGE_TAG,
-                    tbox::SAMRAI_MPI::commWorld,
+                    tbox::SAMRAI_MPI::getCommunicator(),
                     &comm_struct.recv_rqst );
          comm_struct.send_size = comm_struct.send_mesg.size();
          MPI_Isend( &comm_struct.send_size,
@@ -1216,7 +1216,7 @@ void LayerEdgeSet<DIM>::bridge_shareEdges(
                     MPI_INT,
                     owner,
                     SIZE_EXCHANGE_TAG,
-                    tbox::SAMRAI_MPI::commWorld,
+                    tbox::SAMRAI_MPI::getCommunicator(),
                     &comm_struct.send_rqst );
          MPI_Request_free( &comm_struct.send_rqst );
          tbox::plog << "shareEdges proc " << d_rank << " sends " << comm_struct.send_size << " to proc " << owner << std::endl;
@@ -1227,7 +1227,7 @@ void LayerEdgeSet<DIM>::bridge_shareEdges(
                        MPI_INT,
                        owner,
                        EDGE_EXCHANGE_TAG,
-                       tbox::SAMRAI_MPI::commWorld,
+                       tbox::SAMRAI_MPI::getCommunicator(),
                        &comm_struct.send_rqst );
          }
          else {
@@ -1277,7 +1277,7 @@ void LayerEdgeSet<DIM>::bridge_shareEdges(
                           MPI_INT,
                           owner,
                           EDGE_EXCHANGE_TAG,
-                          tbox::SAMRAI_MPI::commWorld,
+                          tbox::SAMRAI_MPI::getCommunicator(),
                           &comm_struct.recv_rqst );
             }
          }

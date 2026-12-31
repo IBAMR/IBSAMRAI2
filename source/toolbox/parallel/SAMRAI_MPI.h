@@ -113,14 +113,15 @@ struct SAMRAI_MPI
    static void initialize();
 
    /**
-    * Set the communicator that is used for the MPI communication routines.
-    * The default communicator is MPI_COMM_WORLD.
+    * Set the communicator that SAMRAI uses for all of its communication.
+    * The default communicator is MPI_COMM_WORLD.  A communicator set before
+    * SAMRAIManager::startup() remains in use.
     */
    static void setCommunicator(SAMRAI_MPI::comm communicator);
 
    /**
-    * Get the current MPI communicator.  The default communicator is
-    * MPI_COMM_WORLD.
+    * Get the communicator that SAMRAI uses for all of its communication.
+    * The default communicator is MPI_COMM_WORLD.
     */
    static SAMRAI_MPI::comm getCommunicator();
 

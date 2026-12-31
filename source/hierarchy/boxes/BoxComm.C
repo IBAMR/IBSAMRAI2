@@ -184,7 +184,7 @@ template<int DIM> void BoxComm<DIM>::sendBox(const Box<DIM> &box,
    for (int j=0; j<ct; ++j) {
       int dest = rcvr_id[j];
       MPI_Isend(buffer, DIM*2, MPI_INT, dest,
-    0, MPI_COMM_WORLD, request+j);
+    0, tbox::SAMRAI_MPI::getCommunicator(), request+j);
    }
    
    //wait for all sends to finish

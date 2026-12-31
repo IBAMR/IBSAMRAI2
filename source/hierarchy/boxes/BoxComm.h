@@ -53,7 +53,7 @@ template<int DIM> struct BoxComm
     */
    static void bcastBox(Box<DIM> &box, 
                         const int root=0, 
-                        tbox::SAMRAI_MPI::comm = tbox::SAMRAI_MPI::commWorld);
+                        tbox::SAMRAI_MPI::comm = tbox::SAMRAI_MPI::getCommunicator());
 
    /**
     * Broadcast a BoxList from specified root process to all other processors.
