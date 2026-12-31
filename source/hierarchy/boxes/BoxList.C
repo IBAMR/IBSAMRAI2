@@ -13,10 +13,10 @@
 #include "BoxList.h"
 
 #include "BoxArray.h"
+#include "BoxTree.h"
 #include "Index.h"
-#ifdef DEBUG_CHECK_ASSERTIONS
+#include "tbox/Pointer.h"
 #include "tbox/Utilities.h"
-#endif
 
 #ifdef DEBUG_NO_INLINE
 #include "BoxList.I"
@@ -314,46 +314,252 @@ template<int DIM> void BoxList<DIM>::intersectBoxes(const BoxList<DIM>& boxes)
 /*
 *************************************************************************
 *                                                                       *
-* Coalesce boxes on the list where possible.  The resulting box list    *
-* will contain a non-overlapping set of boxes covering the identical    *
-* region of index space covered by the original list.  Two boxes may be *
-* coalesced if their union is a box (recall that union is not closed    *
-* over boxes), and they have a non-empty intersection or they are       *
-* adjacent to each other in index space.  Empty boxes on the list are   *
-* removed during this process.  Also, the boxes are coalesced in the    *
-* order in which they appear on the list.  No attempt is made to        *
-* coalesce boxes in any particular way (e.g., to achieve the smallest   *
-* number of boxes).                                                     *
+* Internal functions of coalesceBoxes().                                *
+*                                                                       *
+*************************************************************************
+*/
+
+namespace {
+
+/*
+ * Return true if the boxes are searched with a BoxTree; otherwise,
+ * return false.  A tree is not used for fewer than 200 boxes, where
+ * building and querying it cost more than they save on lists from
+ * gridding.
+ */
+template<int DIM> bool useBoxTree(const BoxArray<DIM>& boxes)
+{
+   return(boxes.getNumberOfBoxes() >= 200);
+}
+
+/*
+ * Coalesce the boxes of a list that has at least two boxes and no empty
+ * box.
+ *
+ * The result is the same as merging the first box that may be coalesced
+ * with a later box into the first such later box, and then starting
+ * again from the front of the list.  When box ib is merged into box jb,
+ * no box before ib may be coalesced with a box other than jb.  So the
+ * boxes before ib that now may be coalesced with jb are merged into it
+ * in list order, and the search resumes after ib.
+ *
+ * The boxes that have not been merged away are linked by next and prev
+ * in list order, starting from head.
+ */
+template<int DIM> void coalesceNonemptyBoxes(BoxList<DIM>& list)
+{
+   BoxArray<DIM> boxes(list);
+   const int nboxes = boxes.getNumberOfBoxes();
+   tbox::Array<int> next(nboxes);
+   tbox::Array<int> prev(nboxes);
+   tbox::Array<int> merged_into(nboxes);
+   for (int ib = 0; ib < nboxes; ib++) {
+      next[ib] = ib+1;
+      prev[ib] = ib-1;
+      merged_into[ib] = ib;
+   }
+   next[nboxes-1] = -1;
+   int head = 0;
+
+   /*
+    * Return the box that now contains box ib, or ib itself.  As in a
+    * union-find structure, each box on the way is pointed at its
+    * grandparent, which shortens the chains of merged boxes.
+    */
+   auto find_merged_box = [&merged_into](int ib) {
+      while (merged_into[ib] != ib) {
+         merged_into[ib] = merged_into[merged_into[ib]];
+         ib = merged_into[ib];
+      }
+      return(ib);
+   };
+
+   auto can_coalesce = [&boxes](const int ib, const int jb) {
+      Box<DIM> box(boxes[ib]);
+      return(box.coalesceWith(boxes[jb]));
+   };
+
+   /*
+    * A box merged away stays in the tree, so a box that keeps growing
+    * finds more and more of the boxes merged into it.  find_partner
+    * rebuilds the tree from the remaining boxes once the searches have
+    * found four times as many merged-away boxes as the tree has.
+    */
+   const bool use_tree = useBoxTree(boxes);
+   tbox::Pointer< BoxTree<DIM> > tree;
+   tbox::Array<int> tree_ids;
+   int merged_away_found = 0;
+   auto build_tree = [&]() {
+      int ntree = 0;
+      for (int kb = head; kb >= 0; kb = next[kb]) {
+         ntree++;
+      }
+      BoxArray<DIM> tree_boxes(ntree);
+      tree_ids.resizeArray(ntree);
+      int i = 0;
+      for (int kb = head; kb >= 0; kb = next[kb]) {
+         tree_boxes[i] = boxes[kb];
+         tree_ids[i] = kb;
+         i++;
+      }
+      tree = new BoxTree<DIM>(tree_boxes);
+      merged_away_found = 0;
+   };
+   if (use_tree) {
+      build_tree();
+   }
+
+   /*
+    * Return the first box after lower and before upper that may be
+    * coalesced with box ib, or -1 if there is none.  lower is -1 or a box
+    * that has not been merged away.
+    */
+   tbox::Array<int> indices;
+   auto find_partner = [&](const int ib, const int lower, const int upper) {
+      if (!use_tree) {
+         const int start = (lower < 0) ? head : next[lower];
+         for (int jb = start; (jb >= 0) && (jb < upper); jb = next[jb]) {
+            if (can_coalesce(ib, jb)) {
+               return(jb);
+            }
+         }
+         return(-1);
+      }
+
+      if (merged_away_found > 4*tree_ids.getSize()) {
+         build_tree();
+      }
+      // Only boxes that overlap or touch box ib may be coalesced with it.
+      Box<DIM> grown(boxes[ib]);
+      grown.grow(IntVector<DIM>(1));
+      tree->findOverlapIndices(indices, grown);
+      int partner = upper;
+      for (int i = 0; i < indices.getSize(); i++) {
+         const int kb = tree_ids[indices[i]];
+         const int jb = find_merged_box(kb);
+         if (jb != kb) {
+            merged_away_found++;
+         }
+         if ( (lower < jb) && (jb < partner) && (jb != ib)
+              && can_coalesce(ib, jb) ) {
+            partner = jb;
+         }
+      }
+      return( (partner < upper) ? partner : -1 );
+   };
+
+   auto merge_into = [&](const int kb, const int jb) {
+      const bool coalesced = boxes[jb].coalesceWith(boxes[kb]);
+      TBOX_ASSERT(coalesced);
+      merged_into[kb] = jb;
+      if (prev[kb] >= 0) {
+         next[prev[kb]] = next[kb];
+      }
+      if (next[kb] >= 0) {
+         prev[next[kb]] = prev[kb];
+      }
+      if (kb == head) {
+         head = next[kb];
+      }
+   };
+
+   bool merged = false;
+   int ib = 0;
+   while (ib >= 0) {
+      int jb = next[ib];
+      if ( (jb >= 0) && !can_coalesce(ib, jb) ) {
+         jb = find_partner(ib, jb, nboxes);
+      }
+      const int first = ib;
+      ib = next[ib];
+      if (jb < 0) {
+         continue;
+      }
+
+      merged = true;
+      merge_into(first, jb);
+
+      // Boxes before first remain only if head comes before it.
+      int kb = (head < first) ? find_partner(jb, -1, first) : -1;
+      while (kb >= 0) {
+         merge_into(kb, jb);
+         kb = (head < first) ? find_partner(jb, -1, first) : -1;
+      }
+   }
+
+   if (merged) {
+      int kb = 0;
+      typename BoxList<DIM>::Iterator lb(list);
+      while (lb) {
+         typename BoxList<DIM>::Iterator item = lb;
+         lb++;
+         if (merged_into[kb] == kb) {
+            item() = boxes[kb];
+         } else {
+            list.removeItem(item);
+         }
+         kb++;
+      }
+   }
+}
+
+}
+
+/*
+*************************************************************************
+*                                                                       *
+* Coalesce boxes on the list where possible.                            *
 *                                                                       *
 *************************************************************************
 */
 
 template<int DIM> void BoxList<DIM>::coalesceBoxes()
 {
-   typename BoxList<DIM>::Iterator tb = this ->listStart();
-   while (tb) {
-
-      bool found_match = false;
-
-      typename BoxList<DIM>::Iterator tb2 = tb;
-      tb2++;
-
-      while (!found_match && tb2) {
-
-         if ( tb2().coalesceWith(tb()) ) {
-            found_match = true;
-            this ->removeItem(tb);
-         }
-
-         tb2++;
-      }
-
-      if (found_match) {
-         tb = this ->listStart();
-      } else {
-         tb++;
+   typename BoxList<DIM>::Iterator lb(*this);
+   while (lb) {
+      typename BoxList<DIM>::Iterator item = lb;
+      lb++;
+      if (item().empty()) {
+         this ->removeItem(item);
       }
    }
+   if (this ->getNumberOfItems() < 2) {
+      return;
+   }
+
+   coalesceNonemptyBoxes(*this);
+
+#ifdef DEBUG_CHECK_ASSERTIONS
+   /*
+    * No two boxes in the result may be coalesced.  Only boxes that
+    * overlap or touch may be, so where a BoxTree is used, each box is
+    * compared only with the later boxes that it finds near it.
+    */
+   const BoxArray<DIM> result(*this);
+   const int nresult = result.getNumberOfBoxes();
+   if (useBoxTree(result)) {
+      const BoxTree<DIM> tree(result);
+      tbox::Array<int> indices;
+      for (int i = 0; i < nresult; i++) {
+         Box<DIM> grown(result[i]);
+         grown.grow(IntVector<DIM>(1));
+         tree.findOverlapIndices(indices, grown);
+         for (int k = 0; k < indices.getSize(); k++) {
+            if (indices[k] > i) {
+               Box<DIM> box(result[i]);
+               TBOX_ASSERT(!box.coalesceWith(result[indices[k]]));
+            }
+         }
+      }
+   } else {
+      for (int i = 0; i < nresult; i++) {
+         for (int j = i+1; j < nresult; j++) {
+            Box<DIM> box(result[i]);
+            TBOX_ASSERT(!box.coalesceWith(result[j]));
+         }
+      }
+   }
+#endif
 }
 
 /*
