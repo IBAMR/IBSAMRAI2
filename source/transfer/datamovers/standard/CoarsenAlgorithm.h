@@ -131,6 +131,12 @@ public:
     * before a call to invoke the communication schedule.   Note that the 
     * source and destination components may be the same in any case.
     *
+    * Destination node, side, face, and edge values on the coarse-fine
+    * interface are replaced only if the source variable's
+    * fineBoundaryRepresentsVariable() returns true.  Otherwise they are
+    * left unchanged.  Items with a nonzero gcw_to_coarsen
+    * (see below) replace all of these values.
+    *
     * Some special circumstances require that data be coarsened from the 
     * ghost cell regions of a finer level and the resulting coarsened data 
     * should be copied to the destination patch level.  When this is the case, 

@@ -189,6 +189,36 @@ tbox::Pointer< hier::BoxOverlap<DIM> > EdgeGeometry<DIM>::doOverlap(
 /*
 *************************************************************************
 *                                                                       *
+* Remove the data in or on the boundary of the cells of some boxes.     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+EdgeGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxList<DIM>& boxes) const
+{
+   const EdgeOverlap<DIM>* t_overlap =
+      dynamic_cast<const EdgeOverlap<DIM>*>(overlap.getPointer());
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(t_overlap != NULL);
+#endif
+
+   hier::BoxList<DIM> dst_boxes[DIM];
+   for (int d = 0; d < DIM; d++) {
+      dst_boxes[d] = t_overlap->getDestinationBoxList(d);
+      for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+         dst_boxes[d].removeIntersections(toEdgeBox(b(), d));
+      }
+   }
+
+   return(new EdgeOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * Border data owned by each source cell.  An edge in direction d is     *
 * touched by the cell with the same index and by the cells below it in  *
 * any combination of the other directions.                              *

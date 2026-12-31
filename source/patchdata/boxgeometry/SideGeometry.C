@@ -186,6 +186,36 @@ template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> > SideGeometry<DIM>::doOv
 /*
 *************************************************************************
 *                                                                       *
+* Remove the data in or on the boundary of the cells of some boxes.     *
+*                                                                       *
+*************************************************************************
+*/
+
+template<int DIM> tbox::Pointer< hier::BoxOverlap<DIM> >
+SideGeometry<DIM>::removeOverlapOnBoxes(
+   const tbox::Pointer< hier::BoxOverlap<DIM> >& overlap,
+   const hier::BoxList<DIM>& boxes) const
+{
+   const SideOverlap<DIM>* t_overlap =
+      dynamic_cast<const SideOverlap<DIM>*>(overlap.getPointer());
+#ifdef DEBUG_CHECK_ASSERTIONS
+   TBOX_ASSERT(t_overlap != NULL);
+#endif
+
+   hier::BoxList<DIM> dst_boxes[DIM];
+   for (int d = 0; d < DIM; d++) {
+      dst_boxes[d] = t_overlap->getDestinationBoxList(d);
+      for (typename hier::BoxList<DIM>::Iterator b(boxes); b; b++) {
+         dst_boxes[d].removeIntersections(toSideBox(b(), d));
+      }
+   }
+
+   return(new SideOverlap<DIM>(dst_boxes, t_overlap->getSourceOffset()));
+}
+
+/*
+*************************************************************************
+*                                                                       *
 * Border data owned by each source cell.  A side with normal direction  *
 * d is touched by the cell with the same index and by the cell below it *
 * in direction d.                                                       *
